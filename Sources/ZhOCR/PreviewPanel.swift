@@ -9,6 +9,7 @@ final class PreviewPanel: NSPanel {
     var onOCR: (() -> Void)?
 
     private let statusLabel = NSTextField(labelWithString: "")
+    private let statusPill = NSView() // 包住 statusLabel 的深色膠囊，文字才能上下置中
     private var statusHide: DispatchWorkItem?
 
     init(image: NSImage) {
@@ -51,15 +52,15 @@ final class PreviewPanel: NSPanel {
         imageView.layer?.borderColor = NSColor.separatorColor.cgColor
 
         // 縮圖上的狀態提示：「已複製」「已儲存」
-        statusLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        statusLabel.font = .systemFont(ofSize: 13, weight: .medium)
         statusLabel.textColor = .white
         statusLabel.alignment = .center
-        statusLabel.wantsLayer = true
-        statusLabel.drawsBackground = true
-        statusLabel.backgroundColor = NSColor.black.withAlphaComponent(0.7)
-        statusLabel.layer?.cornerRadius = 8
-        statusLabel.layer?.masksToBounds = true
-        statusLabel.isHidden = true
+        statusLabel.translatesAutoresizingMaskIntoConstraints = false
+        statusPill.wantsLayer = true
+        statusPill.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.7).cgColor
+        statusPill.layer?.cornerRadius = 14
+        statusPill.addSubview(statusLabel)
+        statusPill.isHidden = true
 
         // 下方：三個按鈕
         let buttons = NSStackView(views: [
@@ -70,7 +71,7 @@ final class PreviewPanel: NSPanel {
         buttons.distribution = .fillEqually
         buttons.spacing = 8
 
-        for v in [close, imageView, statusLabel, buttons] as [NSView] {
+        for v in [close, imageView, statusPill, buttons] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             background.addSubview(v)
         }
@@ -87,16 +88,20 @@ final class PreviewPanel: NSPanel {
             imageView.widthAnchor.constraint(equalToConstant: imageSize.width),
             imageView.heightAnchor.constraint(equalToConstant: imageSize.height),
 
-            statusLabel.centerXAnchor.constraint(equalTo: imageView.centerXAnchor),
-            statusLabel.bottomAnchor.constraint(equalTo: imageView.bottomAnchor, constant: -8),
-            statusLabel.widthAnchor.constraint(lessThanOrEqualTo: imageView.widthAnchor, constant: -16),
-            statusLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 90),
-            statusLabel.heightAnchor.constraint(equalToConstant: 22),
+            statusPill.centerXAnchor.constraint(equalTo: imageView.centerXAnchor),
+            statusPill.bottomAnchor.constraint(equalTo: imageView.bottomAnchor, constant: -10),
+            statusPill.widthAnchor.constraint(lessThanOrEqualTo: imageView.widthAnchor, constant: -16),
+            statusPill.widthAnchor.constraint(greaterThanOrEqualToConstant: 96),
+            statusPill.heightAnchor.constraint(equalToConstant: 28),
+            statusLabel.centerYAnchor.constraint(equalTo: statusPill.centerYAnchor),
+            statusLabel.centerXAnchor.constraint(equalTo: statusPill.centerXAnchor),
+            statusLabel.leadingAnchor.constraint(greaterThanOrEqualTo: statusPill.leadingAnchor, constant: 14),
+            statusLabel.trailingAnchor.constraint(lessThanOrEqualTo: statusPill.trailingAnchor, constant: -14),
 
             buttons.topAnchor.constraint(equalTo: imageView.bottomAnchor, constant: 10),
             buttons.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: 12),
             buttons.trailingAnchor.constraint(equalTo: background.trailingAnchor, constant: -12),
-            buttons.heightAnchor.constraint(equalToConstant: 30),
+            buttons.heightAnchor.constraint(equalToConstant: 32),
             buttons.bottomAnchor.constraint(equalTo: background.bottomAnchor, constant: -12),
         ])
 
@@ -141,8 +146,8 @@ final class PreviewPanel: NSPanel {
     func flash(_ text: String) {
         statusHide?.cancel()
         statusLabel.stringValue = text
-        statusLabel.isHidden = false
-        let work = DispatchWorkItem { [weak self] in self?.statusLabel.isHidden = true }
+        statusPill.isHidden = false
+        let work = DispatchWorkItem { [weak self] in self?.statusPill.isHidden = true }
         statusHide = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.6, execute: work)
     }
@@ -203,7 +208,9 @@ final class PreviewPanel: NSPanel {
         b.imagePosition = .imageLeading
         b.imageHugsTitle = true
         b.bezelStyle = .recessed
-        b.controlSize = .regular
+        b.controlSize = .large
+        b.translatesAutoresizingMaskIntoConstraints = false
+        b.heightAnchor.constraint(equalToConstant: 32).isActive = true
         b.toolTip = tip
         b.refusesFirstResponder = true
         return b
