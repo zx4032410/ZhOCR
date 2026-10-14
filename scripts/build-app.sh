@@ -11,6 +11,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/ZhOCR"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns" # 圖示由 scripts/make-icon.sh 產生
 
 # 有本機憑證就用它簽（scripts/create-signing-cert.sh 建立），螢幕錄製權限不會因重新打包而失效；
 # 沒有就退回 ad-hoc，每次打包後要重新授權。

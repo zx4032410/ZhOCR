@@ -22,6 +22,7 @@ macOS 選單列小工具，用來**完全取代 Shottr**。Swift Package，無 X
 - 用 App 實際流程重現 ⌘O：`.build/debug/ZhOCR --simulate-ocr <圖片>`，結果看 `~/Library/Caches/local.kai.ZhOCR/last-ocr.{png,txt}`
 - 看預覽視窗版面：`.build/debug/ZhOCR --render-preview <圖片> <輸出.png>`
 - 打包：`./scripts/build-app.sh` → `build/截字.app`；安裝：`./scripts/install.sh` → `/Applications/截字.app`（會結束舊版並重開；改完程式要讓使用者實測就跑這個）
+- 圖示：`./scripts/make-icon.sh` 依 `scripts/make-icon.swift` 重畫 `Resources/AppIcon.icns`（選單列的 text.viewfinder 放大＋藍紫漸層）
 - 不開 UI 驗證辨識：`build/截字.app/Contents/MacOS/ZhOCR --file <圖片>`
 
 ## 結構
