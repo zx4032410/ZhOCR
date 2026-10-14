@@ -18,7 +18,6 @@ macOS 選單列小工具：⌃1 區域截圖（複製＋存檔）、⌘O 文字�
 ## 注意
 
 - 從暫存檔讀圖一律用 `loadImageIntoMemory`（完整解碼後才刪檔），CGImageSource 預設延遲解碼，提早刪檔會讓 OCR 拿到殘缺的圖
-
 - 快捷鍵 ⌃1／⌘O 是使用者在 Shottr 的習慣按法，刻意沿用，不要改成別的；和 Shottr 同時執行會註冊失敗
 - 只支援 macOS（Vision、Carbon、ScreenCaptureKit 權限），沒有 Windows 版
 - ad-hoc 簽章每次打包都會變，螢幕錄製權限可能要重新授權
