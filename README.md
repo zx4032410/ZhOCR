@@ -45,7 +45,7 @@ build/截字.app/Contents/MacOS/ZhOCR --file 圖片.png
 ## 開發
 
 ```bash
-swift test   # 排版邏輯的單元測試
+./scripts/test.sh   # 排版邏輯的單元測試
 ```
 
 - `Sources/OCRCore/`：Vision 呼叫（`OCREngine`）與中文排版（`TextAssembler`），不依賴 UI
