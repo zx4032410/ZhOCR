@@ -2,7 +2,6 @@ import AppKit
 import Carbon
 import OCRCore
 import ServiceManagement
-import UserNotifications
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private enum Mode { case screenshot, ocr }
@@ -35,16 +34,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         set { defaults.set(newValue, forKey: "copyAfterCapture") }
     }
 
-    /// 截圖後存成檔案（對應 Shottr 的 afterGrabSave）
+    /// 截圖後自動存檔（對應 Shottr 的 afterGrabSave）。預設關閉，改在預覽視窗按「儲存」
     private var saveAfterCapture: Bool {
-        get { defaults.object(forKey: "saveAfterCapture") as? Bool ?? true }
+        get { defaults.object(forKey: "saveAfterCapture") as? Bool ?? false }
         set { defaults.set(newValue, forKey: "saveAfterCapture") }
     }
 
     private var saveFolder: URL {
         get {
             defaults.url(forKey: "saveFolder")
-                ?? FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0]
+                ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
         }
         set { defaults.set(newValue, forKey: "saveFolder") }
     }
@@ -56,8 +55,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.button?.image = NSImage(systemSymbolName: "text.viewfinder", accessibilityDescription: "截字")
         rebuildMenu()
 
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { _, _ in }
-
         // 沿用使用者在 Shottr 的按法：⌃1 區域截圖、⌘O 文字辨識
         hotKeys = [
             HotKey(keyCode: UInt32(kVK_ANSI_1), modifiers: UInt32(controlKey), id: 1) { [weak self] in
@@ -68,7 +65,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             },
         ]
         if hotKeys.contains(where: { !$0.registered }) {
-            notify("快捷鍵被佔用", "⌃1 或 ⌘O 已被其他 App 使用（例如 Shottr）。請先結束那個 App，再重新開啟截字。")
+            Toast.show("⌃1 或 ⌘O 被其他 App 佔用了（例如 Shottr），請先結束它再重開截字", symbol: "exclamationmark.triangle.fill", duration: 6)
+        }
+
+        // 開發用：ZhOCR --preview 圖片路徑，不截圖直接打開預覽視窗
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--preview"), i + 1 < args.count,
+           let data = try? Data(contentsOf: URL(fileURLWithPath: args[i + 1])), let image = NSImage(data: data) {
+            showPreview(data: data, image: image)
+            return
         }
 
         if !CGPreflightScreenCaptureAccess() {
@@ -83,9 +88,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
 
         menu.addItem(header("截圖之後"))
-        menu.addItem(item("複製到剪貼簿", checked: copyAfterCapture, action: #selector(toggleCopy)))
-        menu.addItem(item("存成檔案", checked: saveAfterCapture, action: #selector(toggleSave)))
-        menu.addItem(item("存檔位置：\(saveFolder.lastPathComponent)…", action: #selector(chooseFolder)))
+        menu.addItem(item("自動複製到剪貼簿", checked: copyAfterCapture, action: #selector(toggleCopy)))
+        menu.addItem(item("自動存檔", checked: saveAfterCapture, action: #selector(toggleSave)))
+        menu.addItem(item("存檔位置：\(folderName)…", action: #selector(chooseFolder)))
         menu.addItem(item("打開存檔資料夾", action: #selector(openFolder)))
         menu.addItem(.separator())
 
@@ -132,7 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 try SMAppService.mainApp.register()
             }
         } catch {
-            notify("無法設定自動啟動", error.localizedDescription)
+            Toast.show("無法設定自動啟動：\(error.localizedDescription)", symbol: "exclamationmark.triangle.fill", duration: 4)
         }
         rebuildMenu()
     }
@@ -161,7 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Shottr 也有同樣的防連按（"OCR is still running"）
         guard !busy else { return }
         guard CGPreflightScreenCaptureAccess() else {
-            notify("需要「螢幕錄製」權限", "請到「系統設定 › 隱私權與安全性 › 螢幕與系統錄音」打開截字，然後重新啟動 App。")
+            Toast.show("需要「螢幕錄製」權限：系統設定 › 隱私權與安全性 › 螢幕與系統錄音", symbol: "exclamationmark.triangle.fill", duration: 5)
             CGRequestScreenCaptureAccess()
             return
         }
@@ -183,46 +188,90 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             try process.run()
         } catch {
             busy = false
-            notify("無法啟動截圖", error.localizedDescription)
+            Toast.show("無法啟動截圖：\(error.localizedDescription)", symbol: "exclamationmark.triangle.fill", duration: 4)
         }
     }
 
     // MARK: - 區域截圖
 
+    private var preview: PreviewPanel?
+
     private func handleScreenshot(at url: URL) {
-        defer { DispatchQueue.main.async { self.busy = false } }
+        defer {
+            try? FileManager.default.removeItem(at: url)
+            DispatchQueue.main.async { self.busy = false }
+        }
         // 按 Esc 取消時不會產生檔案
-        guard let data = try? Data(contentsOf: url) else { return }
+        guard let data = try? Data(contentsOf: url), let image = NSImage(data: data) else { return }
+        // 縮圖用「點」為單位，Retina 截圖的像素是點的兩倍
+        let scale = DispatchQueue.main.sync { NSScreen.main?.backingScaleFactor ?? 2 }
+        if let rep = image.representations.first {
+            image.size = NSSize(width: CGFloat(rep.pixelsWide) / scale, height: CGFloat(rep.pixelsHigh) / scale)
+        }
 
-        DispatchQueue.main.async {
-            defer { try? FileManager.default.removeItem(at: url) }
-            var done: [String] = []
+        DispatchQueue.main.async { self.showPreview(data: data, image: image) }
+    }
 
-            if self.copyAfterCapture {
-                let pasteboard = NSPasteboard.general
-                pasteboard.clearContents()
-                // 同時放 PNG 和 TIFF：有些 App 只認其中一種
-                pasteboard.setData(data, forType: .png)
-                if let tiff = NSImage(data: data)?.tiffRepresentation {
-                    pasteboard.setData(tiff, forType: .tiff)
-                }
-                done.append("已複製")
-            }
+    private func showPreview(data: Data, image: NSImage) {
+        preview?.close()
+        let panel = PreviewPanel(image: image)
 
-            if self.saveAfterCapture {
-                let dest = self.uniqueURL(in: self.saveFolder, name: Self.fileName(for: Date()))
-                do {
-                    try data.write(to: dest)
-                    done.append("已存到「\(self.saveFolder.lastPathComponent)」")
-                } catch {
-                    self.notify("存檔失敗", error.localizedDescription)
-                }
-            }
-
-            if !done.isEmpty {
-                self.notify("截圖完成", done.joined(separator: "，"))
+        panel.onCopy = { [weak self, weak panel] in
+            self?.copyImage(data)
+            panel?.flash("已複製")
+        }
+        panel.onSave = { [weak self, weak panel] in
+            guard let self else { return }
+            if self.save(data) != nil {
+                panel?.flash("已存到「\(self.folderName)」")
+            } else {
+                panel?.flash("存檔失敗")
             }
         }
+        panel.onOCR = { [weak self, weak panel] in
+            guard let self, let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+            panel?.flash("辨識中…")
+            self.runOCR(cg) { message in panel?.flash(message) }
+        }
+
+        var done: [String] = []
+        if copyAfterCapture {
+            copyImage(data)
+            done.append("已複製")
+        }
+        if saveAfterCapture, save(data) != nil {
+            done.append("已儲存")
+        }
+
+        panel.present()
+        if !done.isEmpty { panel.flash(done.joined(separator: "、")) }
+        preview = panel
+    }
+
+    private func copyImage(_ data: Data) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        // 同時放 PNG 和 TIFF：有些 App 只認其中一種
+        pasteboard.setData(data, forType: .png)
+        if let tiff = NSImage(data: data)?.tiffRepresentation {
+            pasteboard.setData(tiff, forType: .tiff)
+        }
+    }
+
+    private func save(_ data: Data) -> URL? {
+        let dest = uniqueURL(in: saveFolder, name: Self.fileName(for: Date()))
+        do {
+            try data.write(to: dest)
+            return dest
+        } catch {
+            Toast.show("存檔失敗：\(error.localizedDescription)", symbol: "exclamationmark.triangle.fill", duration: 4)
+            return nil
+        }
+    }
+
+    /// 顯示用的資料夾名稱（Downloads → 下載）
+    private var folderName: String {
+        FileManager.default.displayName(atPath: saveFolder.path)
     }
 
     /// 截圖 2026-10-14 00.45.12.png（跟 macOS 內建截圖的命名習慣一致）
@@ -254,37 +303,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
               let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return }
-
-        let settings = DispatchQueue.main.sync {
-            OCRSettings(languages: simplifiedFirst ? OCRSettings.simplifiedFirst : OCRSettings.traditionalFirst,
-                        assemble: AssembleOptions(joinMode: joinMode, normalizePunctuation: normalizePunctuation),
-                        scale: NSScreen.main?.backingScaleFactor ?? 2)
-        }
-        do {
-            let result = try OCREngine.recognize(image, settings: settings)
-            DispatchQueue.main.async { self.deliver(result) }
-        } catch {
-            DispatchQueue.main.async { self.notify("辨識失敗", error.localizedDescription) }
+        DispatchQueue.main.async {
+            self.runOCR(image) { message in Toast.show(message) }
         }
     }
 
-    private func deliver(_ result: OCRResult) {
-        guard !result.text.isEmpty else {
-            NSSound.beep()
-            notify("沒有找到文字", "試著框大一點，或換個字比較清楚的地方。")
-            return
-        }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(result.text, forType: .string)
-        let title = result.kind == .qrCode ? "已複製 QR Code 內容" : "已複製 \(result.text.count) 個字"
-        notify(title, String(result.text.prefix(80)))
-    }
+    /// 在背景辨識，結果放進剪貼簿，再把一句話的結果交給 report 顯示
+    private func runOCR(_ image: CGImage, report: @escaping (String) -> Void) {
+        let settings = OCRSettings(
+            languages: simplifiedFirst ? OCRSettings.simplifiedFirst : OCRSettings.traditionalFirst,
+            assemble: AssembleOptions(joinMode: joinMode, normalizePunctuation: normalizePunctuation),
+            scale: NSScreen.main?.backingScaleFactor ?? 2)
 
-    private func notify(_ title: String, _ body: String) {
-        let content = UNMutableNotificationContent()
-        content.title = title
-        content.body = body
-        let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(request)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let message: String
+            do {
+                let result = try OCREngine.recognize(image, settings: settings)
+                if result.text.isEmpty {
+                    message = "沒有找到文字"
+                } else {
+                    DispatchQueue.main.sync {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(result.text, forType: .string)
+                    }
+                    message = result.kind == .qrCode ? "已複製 QR Code 內容" : "已複製 \(result.text.count) 個字"
+                }
+            } catch {
+                message = "辨識失敗：\(error.localizedDescription)"
+            }
+            DispatchQueue.main.async {
+                if message == "沒有找到文字" { NSSound.beep() }
+                report(message)
+            }
+        }
     }
 }

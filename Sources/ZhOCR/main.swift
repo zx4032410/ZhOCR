@@ -8,6 +8,19 @@ if let i = args.firstIndex(of: "--file"), i + 1 < args.count {
     exit(CLI.run(path: args[i + 1], args: args))
 }
 
+// 開發用：把預覽視窗畫成 PNG，檢查版面
+if let i = args.firstIndex(of: "--render-preview"), i + 2 < args.count,
+   let image = NSImage(contentsOfFile: args[i + 1]) {
+    _ = NSApplication.shared
+    let panel = PreviewPanel(image: image)
+    if let view = panel.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+        view.layoutSubtreeIfNeeded()
+        view.cacheDisplay(in: view.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: args[i + 2]))
+    }
+    exit(0)
+}
+
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
