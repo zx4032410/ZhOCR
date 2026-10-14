@@ -4,7 +4,8 @@ macOS 選單列小工具：⌃1 區域截圖（複製＋存檔）、⌘O 文字�
 
 ## 指令
 
-- 測試：`swift test`（swift-testing，不是 XCTest；這台只有 Command Line Tools）
+- 測試：`swift test`（swift-testing，不是 XCTest；這台只有 Command Line Tools）。剛跑過 `swift build` 後第一次 `swift test` 偶爾會報 `TestingMacros plugin not found`，是工具鏈的快取問題，重跑一次就過
+- 看預覽視窗版面：`.build/debug/ZhOCR --render-preview <圖片> <輸出.png>`
 - 打包：`./scripts/build-app.sh` → `build/截字.app`；安裝：`./scripts/install.sh` → `/Applications/截字.app`
 - 不開 UI 驗證辨識：`build/截字.app/Contents/MacOS/ZhOCR --file <圖片>`
 
