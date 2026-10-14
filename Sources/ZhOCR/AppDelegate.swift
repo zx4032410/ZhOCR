@@ -202,16 +202,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 像素 ÷ 點 = 截圖時的螢幕倍率（Retina 是 2）
         let pixelScale = image.representations.first.map { CGFloat($0.pixelsWide) / max(image.size.width, 1) } ?? 1
 
+        // 複製／儲存完就收起預覽，提示改用畫面上方的 Toast
         panel.onCopy = { [weak self, weak panel] in
             self?.copyImage(data)
-            panel?.flash("已複製")
+            panel?.close()
+            Toast.show("已複製")
         }
         panel.onSave = { [weak self, weak panel] in
             guard let self else { return }
+            // 失敗時 save() 已經跳錯誤 Toast，預覽留著讓使用者改按複製
             if self.save(data, pixelScale: pixelScale) != nil {
-                panel?.flash("已存到「\(self.folderName)」")
-            } else {
-                panel?.flash("存檔失敗")
+                panel?.close()
+                Toast.show("已存到「\(self.folderName)」")
             }
         }
         panel.onOCR = { [weak self, weak panel] in
