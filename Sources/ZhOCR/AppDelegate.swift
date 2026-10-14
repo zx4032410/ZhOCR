@@ -9,6 +9,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var hotKeys: [HotKey] = []
     private var busy = false
+    /// 框選時滑鼠按下的位置（拖曳起點），用來判斷預覽視窗該放在選取框哪一側
+    private var dragStart: NSPoint?
+    private var mouseDownMonitor: Any?
     private let defaults = UserDefaults.standard
 
     // MARK: - 設定
@@ -186,8 +189,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
         process.arguments = ["-i", "-x", url.path]
+
+        // screencapture 不會告訴我們框了哪裡，只好自己記下滑鼠按下（起點）的位置；
+        // 放開（終點）就是截圖結束時的滑鼠位置
+        dragStart = nil
+        mouseDownMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] _ in
+            if self?.dragStart == nil { self?.dragStart = NSEvent.mouseLocation }
+        }
+
         process.terminationHandler = { [weak self] _ in
             guard let self else { return }
+            DispatchQueue.main.async { self.stopWatchingMouse() }
             switch mode {
             case .screenshot: self.handleScreenshot(at: url)
             case .ocr: self.recognize(at: url)
@@ -197,8 +209,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             try process.run()
         } catch {
             busy = false
+            stopWatchingMouse()
             Toast.show("無法啟動截圖：\(error.localizedDescription)", symbol: "exclamationmark.triangle.fill", duration: 4)
         }
+    }
+
+    private func stopWatchingMouse() {
+        if let monitor = mouseDownMonitor { NSEvent.removeMonitor(monitor) }
+        mouseDownMonitor = nil
     }
 
     // MARK: - 區域截圖
@@ -252,7 +270,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             done.append("已儲存")
         }
 
-        panel.present()
+        panel.present(near: NSEvent.mouseLocation, dragStart: dragStart)
         if !done.isEmpty { panel.flash(done.joined(separator: "、")) }
         preview = panel
     }

@@ -1,6 +1,6 @@
 import AppKit
 
-/// 截圖後出現在右下角的預覽小視窗（參考 Shottr 的預覽視窗）。
+/// 截圖後出現在框選終點旁的預覽小視窗（參考 Shottr 的預覽視窗）。
 /// 用不搶焦點的面板：跳出來時你原本在打字的 App 不會失去焦點，
 /// 點一下面板後就能用 ⌘C／⌘S／⌘T，Esc 關閉。
 final class PreviewPanel: NSPanel {
@@ -29,9 +29,9 @@ final class PreviewPanel: NSPanel {
         let background = NSVisualEffectView()
         background.material = .popover
         background.state = .active
-        background.wantsLayer = true
-        background.layer?.cornerRadius = 14
-        background.layer?.masksToBounds = true
+        // 圓角用 maskImage 而不是 layer.cornerRadius：
+        // 後者只裁掉內容，視窗本身還是方的，四個角會露出直角的邊線和陰影
+        background.maskImage = Self.roundedMask(radius: 14)
 
         // 上方：關閉鈕
         let close = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "關閉")!,
@@ -39,6 +39,7 @@ final class PreviewPanel: NSPanel {
         close.isBordered = false
         close.contentTintColor = .secondaryLabelColor
         close.toolTip = "關閉（Esc）"
+        close.refusesFirstResponder = true // 不要一跳出來就被藍色焦點框標亮
 
         // 中間：縮圖
         let imageView = NSImageView(image: image)
@@ -101,17 +102,39 @@ final class PreviewPanel: NSPanel {
 
         contentView = background
         setContentSize(background.fittingSize)
+        invalidateShadow() // 讓系統照圓角形狀重算陰影
     }
 
     override var canBecomeKey: Bool { true }
 
-    /// 擺到滑鼠所在螢幕的右下角
-    func present() {
-        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+    /// 擺在框選結束的那個角落外側，眼睛不用飄到螢幕角落。
+    /// `end` 是放開滑鼠的位置；`dragStart` 是按下的位置，用來判斷往哪個方向拖，
+    /// 讓視窗落在選取框外面、不擋住剛截的內容。放不下就翻到另一側，最後再夾回螢幕內。
+    func present(near end: NSPoint, dragStart: NSPoint?) {
+        let screen = NSScreen.screens.first { $0.frame.contains(end) } ?? NSScreen.main
         if let visible = screen?.visibleFrame {
-            setFrameOrigin(NSPoint(x: visible.maxX - frame.width - 20, y: visible.minY + 20))
+            setFrameOrigin(Self.origin(for: frame.size, end: end, start: dragStart ?? end, in: visible))
         }
         orderFrontRegardless()
+    }
+
+    static func origin(for size: NSSize, end: NSPoint, start: NSPoint, in visible: NSRect) -> NSPoint {
+        let gap: CGFloat = 12
+        // 往右拖（或只是點一下）→ 放右邊；往左拖 → 放左邊
+        let right = end.x + gap
+        let left = end.x - gap - size.width
+        var x = end.x >= start.x ? right : left
+        if x + size.width > visible.maxX { x = left }
+        if x < visible.minX { x = right }
+        // 座標是左下為原點：往下拖 → 視窗頂端貼著終點往下長；往上拖 → 往上長
+        let below = end.y - gap - size.height
+        let above = end.y + gap
+        var y = end.y <= start.y ? below : above
+        if y < visible.minY { y = above }
+        if y + size.height > visible.maxY { y = below }
+        x = min(max(x, visible.minX + 8), visible.maxX - size.width - 8)
+        y = min(max(y, visible.minY + 8), visible.maxY - size.height - 8)
+        return NSPoint(x: x, y: y)
     }
 
     /// 在縮圖上短暫顯示一句提示
@@ -160,6 +183,19 @@ final class PreviewPanel: NSPanel {
         return NSSize(width: max(size.width * scale, 40), height: max(size.height * scale, 30))
     }
 
+    /// 可伸縮的圓角遮罩：四角固定、中間拉伸，任何視窗大小都適用
+    private static func roundedMask(radius: CGFloat) -> NSImage {
+        let edge = radius * 2 + 1
+        let image = NSImage(size: NSSize(width: edge, height: edge), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        image.resizingMode = .stretch
+        return image
+    }
+
     private static func button(_ title: String, symbol: String, tip: String,
                                target: AnyObject, action: Selector) -> NSButton {
         let b = NSButton(title: title, image: NSImage(systemSymbolName: symbol, accessibilityDescription: title)!,
@@ -169,6 +205,7 @@ final class PreviewPanel: NSPanel {
         b.bezelStyle = .recessed
         b.controlSize = .regular
         b.toolTip = tip
+        b.refusesFirstResponder = true
         return b
     }
 }
