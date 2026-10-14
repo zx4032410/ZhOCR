@@ -68,6 +68,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Toast.show("⌃1 或 ⌘O 被其他 App 佔用了（例如 Shottr），請先結束它再重開截字", symbol: "exclamationmark.triangle.fill", duration: 6)
         }
 
+        // 開發用：ZhOCR --simulate-ocr 圖片路徑，走跟 ⌘O 完全相同的流程（複製成暫存檔 → 辨識 → 刪檔）
+        if let i = CommandLine.arguments.firstIndex(of: "--simulate-ocr"), i + 1 < CommandLine.arguments.count {
+            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("zhocr-sim-\(UUID().uuidString).png")
+            try? FileManager.default.copyItem(at: URL(fileURLWithPath: CommandLine.arguments[i + 1]), to: tmp)
+            DispatchQueue.global().async { self.recognize(at: tmp) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 30) { NSApp.terminate(nil) }
+            return
+        }
+
         // 開發用：ZhOCR --preview 圖片路徑，不截圖直接打開預覽視窗
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--preview"), i + 1 < args.count,
@@ -301,11 +310,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             try? FileManager.default.removeItem(at: url)
             DispatchQueue.main.async { self.busy = false }
         }
-        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return }
+        guard let image = Self.loadImageIntoMemory(url) else { return }
         DispatchQueue.main.async {
             self.runOCR(image) { message in Toast.show(message) }
         }
+    }
+
+    /// 把圖片完整解碼進記憶體。
+    /// 不能用預設的延遲讀取：下面的 defer 會先刪掉暫存檔，等真正辨識時圖片資料已經讀不到，
+    /// 結果就是「沒有找到文字」（2026-10-14 的 bug）。
+    static func loadImageIntoMemory(_ url: URL) -> CGImage? {
+        guard let data = try? Data(contentsOf: url),
+              let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
+        return CGImageSourceCreateImageAtIndex(src, 0, options)
     }
 
     /// 在背景辨識，結果放進剪貼簿，再把一句話的結果交給 report 顯示
@@ -316,9 +334,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             scale: NSScreen.main?.backingScaleFactor ?? 2)
 
         DispatchQueue.global(qos: .userInitiated).async {
+            Self.keepForDiagnosis(image, settings: settings)
             let message: String
             do {
                 let result = try OCREngine.recognize(image, settings: settings)
+                Self.appendDiagnosis("result kind=\(result.kind) chars=\(result.text.count)")
                 if result.text.isEmpty {
                     message = "沒有找到文字"
                 } else {
@@ -336,5 +356,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 report(message)
             }
         }
+    }
+
+    // MARK: - 診斷
+
+    /// ~/Library/Caches/local.kai.ZhOCR/：留下最後一次辨識的原圖與參數，OCR 出問題時用來判斷原因
+    private static var diagnosisFolder: URL {
+        let url = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("local.kai.ZhOCR", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    private static func keepForDiagnosis(_ image: CGImage, settings: OCRSettings) {
+        let url = diagnosisFolder.appendingPathComponent("last-ocr.png")
+        if let dest = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) {
+            CGImageDestinationAddImage(dest, image, nil)
+            CGImageDestinationFinalize(dest)
+        }
+        let log = "\(Date()) size=\(image.width)x\(image.height) scale=\(settings.scale) "
+            + "minPt=\(settings.minimumTextPoints) langs=\(settings.languages)\n"
+        try? log.write(to: diagnosisFolder.appendingPathComponent("last-ocr.txt"), atomically: true, encoding: .utf8)
+    }
+
+    private static func appendDiagnosis(_ line: String) {
+        let url = diagnosisFolder.appendingPathComponent("last-ocr.txt")
+        guard let handle = try? FileHandle(forWritingTo: url) else { return }
+        handle.seekToEndOfFile()
+        handle.write(Data((line + "\n").utf8))
+        try? handle.close()
     }
 }
