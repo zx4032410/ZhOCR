@@ -43,6 +43,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         set { defaults.set(newValue, forKey: "saveAfterCapture") }
     }
 
+    /// 存檔時把 Retina 的 2 倍圖縮回實際看到的大小，檔案約剩四分之一。剪貼簿維持原解析度
+    private var saveAt1x: Bool {
+        get { defaults.object(forKey: "saveAt1x") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "saveAt1x") }
+    }
+
     private var saveFolder: URL {
         get {
             defaults.url(forKey: "saveFolder")
@@ -102,6 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(header("截圖之後"))
         menu.addItem(item("自動複製到剪貼簿", checked: copyAfterCapture, action: #selector(toggleCopy)))
         menu.addItem(item("自動存檔", checked: saveAfterCapture, action: #selector(toggleSave)))
+        menu.addItem(item("存檔縮成 1x（檔案較小）", checked: saveAt1x, action: #selector(toggle1x)))
         menu.addItem(item("存檔位置：\(folderName)…", action: #selector(chooseFolder)))
         menu.addItem(item("打開存檔資料夾", action: #selector(openFolder)))
         menu.addItem(.separator())
@@ -136,6 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func ocrFromMenu() { capture(.ocr) }
     @objc private func toggleCopy() { copyAfterCapture.toggle(); rebuildMenu() }
     @objc private func toggleSave() { saveAfterCapture.toggle(); rebuildMenu() }
+    @objc private func toggle1x() { saveAt1x.toggle(); rebuildMenu() }
     @objc private func setSmart() { joinMode = .smart; rebuildMenu() }
     @objc private func setKeepLines() { joinMode = .keepLines; rebuildMenu() }
     @objc private func togglePunctuation() { normalizePunctuation.toggle(); rebuildMenu() }
@@ -242,6 +250,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func showPreview(data: Data, image: NSImage) {
         preview?.close()
         let panel = PreviewPanel(image: image)
+        // 像素 ÷ 點 = 截圖時的螢幕倍率（Retina 是 2）
+        let pixelScale = image.representations.first.map { CGFloat($0.pixelsWide) / max(image.size.width, 1) } ?? 1
 
         panel.onCopy = { [weak self, weak panel] in
             self?.copyImage(data)
@@ -249,7 +259,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         panel.onSave = { [weak self, weak panel] in
             guard let self else { return }
-            if self.save(data) != nil {
+            if self.save(data, pixelScale: pixelScale) != nil {
                 panel?.flash("已存到「\(self.folderName)」")
             } else {
                 panel?.flash("存檔失敗")
@@ -266,7 +276,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             copyImage(data)
             done.append("已複製")
         }
-        if saveAfterCapture, save(data) != nil {
+        if saveAfterCapture, save(data, pixelScale: pixelScale) != nil {
             done.append("已儲存")
         }
 
@@ -285,15 +295,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func save(_ data: Data) -> URL? {
+    private func save(_ data: Data, pixelScale: CGFloat) -> URL? {
         let dest = uniqueURL(in: saveFolder, name: Self.fileName(for: Date()))
+        var output = data
+        if saveAt1x, pixelScale > 1, let small = Self.downscaled(data, by: pixelScale) {
+            output = small
+        }
         do {
-            try data.write(to: dest)
+            try output.write(to: dest)
             return dest
         } catch {
             Toast.show("存檔失敗：\(error.localizedDescription)", symbol: "exclamationmark.triangle.fill", duration: 4)
             return nil
         }
+    }
+
+    /// 把 PNG 縮小 factor 倍（2x → 1x），用高品質內插避免字變糊
+    static func downscaled(_ data: Data, by factor: CGFloat) -> Data? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+        let width = max(Int((CGFloat(image.width) / factor).rounded()), 1)
+        let height = max(Int((CGFloat(image.height) / factor).rounded()), 1)
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let small = context.makeImage() else { return nil }
+        let out = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(out, "public.png" as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, small, nil)
+        return CGImageDestinationFinalize(dest) ? out as Data : nil
     }
 
     /// 顯示用的資料夾名稱（Downloads → 下載）
@@ -364,7 +396,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(result.text, forType: .string)
                     }
-                    message = result.kind == .qrCode ? "已複製 QR Code 內容" : "已複製 \(result.text.count) 個字"
+                    switch result.kind {
+                    case .isbn: message = "已複製 ISBN \(result.text.replacingOccurrences(of: "\n", with: "、"))"
+                    case .qrCode: message = "已複製 QR Code 內容"
+                    case .barcode: message = "已複製條碼 \(result.text.replacingOccurrences(of: "\n", with: "、"))"
+                    case .text: message = "已複製 \(result.text.count) 個字"
+                    }
                 }
             } catch {
                 message = "辨識失敗：\(error.localizedDescription)"

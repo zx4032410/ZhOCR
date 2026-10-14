@@ -16,9 +16,39 @@ public enum OCRError: Error, LocalizedError {
 }
 
 public struct OCRResult: Sendable {
-    public enum Kind: Sendable { case text, qrCode }
+    public enum Kind: Sendable { case text, qrCode, isbn, barcode }
     public var kind: Kind
     public var text: String
+}
+
+/// Vision 讀到的一個條碼
+public struct Barcode: Sendable, Equatable {
+    public var symbology: VNBarcodeSymbology
+    public var payload: String
+
+    public init(symbology: VNBarcodeSymbology, payload: String) {
+        self.symbology = symbology
+        self.payload = payload
+    }
+
+    /// 書背條碼：EAN-13 且開頭是 978／979（ISBN-13 的「書籍國」字首）
+    public var isISBN: Bool {
+        symbology == .ean13 && payload.count == 13 && (payload.hasPrefix("978") || payload.hasPrefix("979"))
+    }
+
+    /// 一次框到好幾個條碼時決定要複製什麼。
+    /// 台灣的書背常有兩條：ISBN 和定價用的書碼，框到時只留 ISBN，貼去查書比較乾淨。
+    public static func result(from codes: [Barcode]) -> OCRResult? {
+        var seen = Set<String>()
+        let unique = codes.filter { seen.insert($0.payload).inserted }
+        guard !unique.isEmpty else { return nil }
+        let isbns = unique.filter(\.isISBN)
+        if !isbns.isEmpty {
+            return OCRResult(kind: .isbn, text: isbns.map(\.payload).joined(separator: "\n"))
+        }
+        let kind: OCRResult.Kind = unique.allSatisfy { $0.symbology == .qr } ? .qrCode : .barcode
+        return OCRResult(kind: kind, text: unique.map(\.payload).joined(separator: "\n"))
+    }
 }
 
 public struct OCRSettings: Sendable {
@@ -42,13 +72,13 @@ public struct OCRSettings: Sendable {
 }
 
 /// 流程比照 Shottr 1.9.3（見 docs/shottr-ocr-analysis.md）：
-/// 先找 QR Code → 精準模式辨識 → 若結果為空改用快速模式重試。
+/// 先找條碼（QR Code、書背 ISBN 等）→ 精準模式辨識 → 若結果為空改用快速模式重試。
 public enum OCREngine {
     public static func recognize(_ image: CGImage, settings: OCRSettings = .init()) throws -> OCRResult {
         guard image.width >= 4, image.height >= 4 else { throw OCRError.imageTooSmall }
 
-        if let qr = detectQRCode(image) {
-            return OCRResult(kind: .qrCode, text: qr)
+        if let codes = Barcode.result(from: detectBarcodes(image)) {
+            return codes
         }
 
         var lines = try recognizeLines(image, settings: settings, fast: false)
@@ -86,11 +116,23 @@ public enum OCREngine {
         return filtered.isEmpty ? wanted : filtered
     }
 
-    public static func detectQRCode(_ image: CGImage) -> String? {
-        let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: nil,
-                                  options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
-        let features = detector?.features(in: CIImage(cgImage: image)) ?? []
-        let messages = features.compactMap { ($0 as? CIQRCodeFeature)?.messageString }
-        return messages.isEmpty ? nil : messages.joined(separator: "\n")
+    /// 會讀的條碼種類：QR 和書籍、商品上常見的一維條碼
+    static let symbologies: [VNBarcodeSymbology] = [.qr, .ean13, .ean8, .upce, .code128, .code39, .itf14, .dataMatrix, .pdf417]
+
+    public static func detectBarcodes(_ image: CGImage) -> [Barcode] {
+        let request = VNDetectBarcodesRequest()
+        request.symbologies = symbologies
+        do {
+            try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+        } catch {
+            return []
+        }
+        // 由上而下排，多個條碼時順序跟畫面一致
+        return (request.results ?? [])
+            .sorted { $0.boundingBox.maxY > $1.boundingBox.maxY }
+            .compactMap { obs in
+                guard let payload = obs.payloadStringValue, !payload.isEmpty else { return nil }
+                return Barcode(symbology: obs.symbology, payload: payload)
+            }
     }
 }
