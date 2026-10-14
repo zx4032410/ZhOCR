@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import OCRCore
 
 // 命令列模式：ZhOCR --file 圖片路徑 [--keep-lines] [--raw-punct] [--hans]
@@ -17,6 +18,19 @@ if let i = args.firstIndex(of: "--render-preview"), i + 2 < args.count,
         view.layoutSubtreeIfNeeded()
         view.cacheDisplay(in: view.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: args[i + 2]))
+    }
+    exit(0)
+}
+
+// 開發用：ZhOCR --render-settings 輸出.png，把設定視窗畫成圖檢查版面
+if let i = args.firstIndex(of: "--render-settings"), i + 1 < args.count {
+    _ = NSApplication.shared
+    let view = NSHostingView(rootView: SettingsView(model: SettingsModel()))
+    view.frame = NSRect(origin: .zero, size: view.fittingSize)
+    view.layoutSubtreeIfNeeded()
+    if let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+        view.cacheDisplay(in: view.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: args[i + 1]))
     }
     exit(0)
 }

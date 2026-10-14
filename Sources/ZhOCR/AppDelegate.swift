@@ -105,29 +105,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(item("截取文字", key: "o", modifiers: [.command], action: #selector(ocrFromMenu)))
         menu.addItem(.separator())
 
-        menu.addItem(header("截圖之後"))
-        menu.addItem(item("自動複製到剪貼簿", checked: copyAfterCapture, action: #selector(toggleCopy)))
-        menu.addItem(item("自動存檔", checked: saveAfterCapture, action: #selector(toggleSave)))
-        menu.addItem(item("存檔縮成 1x（檔案較小）", checked: saveAt1x, action: #selector(toggle1x)))
-        menu.addItem(item("存檔位置：\(folderName)…", action: #selector(chooseFolder)))
         menu.addItem(item("打開存檔資料夾", action: #selector(openFolder)))
+        menu.addItem(item("設定…", key: ",", action: #selector(openSettings)))
         menu.addItem(.separator())
-
-        menu.addItem(header("文字辨識"))
-        menu.addItem(item("智慧合併換行", checked: joinMode == .smart, action: #selector(setSmart)))
-        menu.addItem(item("保留原本換行", checked: joinMode == .keepLines, action: #selector(setKeepLines)))
-        menu.addItem(item("自動校正全形／半形標點", checked: normalizePunctuation, action: #selector(togglePunctuation)))
-        menu.addItem(item("簡體中文優先", checked: simplifiedFirst, action: #selector(toggleSimplified)))
-        menu.addItem(.separator())
-        menu.addItem(item("登入時自動啟動", checked: SMAppService.mainApp.status == .enabled, action: #selector(toggleLaunchAtLogin)))
         menu.addItem(item("結束", key: "q", action: #selector(NSApplication.terminate(_:)), target: NSApp))
         statusItem.menu = menu
-    }
-
-    private func header(_ title: String) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        item.isEnabled = false
-        return item
     }
 
     private func item(_ title: String, key: String = "", modifiers: NSEvent.ModifierFlags = [.command],
@@ -141,40 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func screenshotFromMenu() { capture(.screenshot) }
     @objc private func ocrFromMenu() { capture(.ocr) }
-    @objc private func toggleCopy() { copyAfterCapture.toggle(); rebuildMenu() }
-    @objc private func toggleSave() { saveAfterCapture.toggle(); rebuildMenu() }
-    @objc private func toggle1x() { saveAt1x.toggle(); rebuildMenu() }
-    @objc private func setSmart() { joinMode = .smart; rebuildMenu() }
-    @objc private func setKeepLines() { joinMode = .keepLines; rebuildMenu() }
-    @objc private func togglePunctuation() { normalizePunctuation.toggle(); rebuildMenu() }
-    @objc private func toggleSimplified() { simplifiedFirst.toggle(); rebuildMenu() }
-
-    @objc private func toggleLaunchAtLogin() {
-        do {
-            if SMAppService.mainApp.status == .enabled {
-                try SMAppService.mainApp.unregister()
-            } else {
-                try SMAppService.mainApp.register()
-            }
-        } catch {
-            Toast.show("無法設定自動啟動：\(error.localizedDescription)", symbol: "exclamationmark.triangle.fill", duration: 4)
-        }
-        rebuildMenu()
-    }
-
-    @objc private func chooseFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.canCreateDirectories = true
-        panel.prompt = "選擇"
-        panel.directoryURL = saveFolder
-        NSApp.activate(ignoringOtherApps: true)
-        if panel.runModal() == .OK, let url = panel.url {
-            saveFolder = url
-            rebuildMenu()
-        }
-    }
+    @objc private func openSettings() { SettingsWindowController.shared.show() }
 
     @objc private func openFolder() {
         NSWorkspace.shared.open(saveFolder)

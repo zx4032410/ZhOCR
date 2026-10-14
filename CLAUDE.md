@@ -20,6 +20,7 @@ macOS 選單列小工具，用來**完全取代 Shottr**。Swift Package，無 X
 
 - 測試：`./scripts/test.sh`（swift-testing，不是 XCTest）。不要直接 `swift test`：只有 Command Line Tools 時常報 `TestingMacros plugin not found`，腳本會補上外掛路徑
 - 用 App 實際流程重現 ⌘O：`.build/debug/ZhOCR --simulate-ocr <圖片>`，結果看 `~/Library/Caches/local.kai.ZhOCR/last-ocr.{png,txt}`
+- 看設定視窗版面：`.build/debug/ZhOCR --render-settings <輸出.png>`
 - 看預覽視窗版面：`.build/debug/ZhOCR --render-preview <圖片> <輸出.png>`
 - 打包：`./scripts/build-app.sh` → `build/截字.app`；安裝：`./scripts/install.sh` → `/Applications/截字.app`（會結束舊版並重開；改完程式要讓使用者實測就跑這個）
 - 圖示：`./scripts/make-icon.sh` 依 `scripts/make-icon.swift` 重畫 `Resources/AppIcon.icns`（選單列的 text.viewfinder 放大＋藍紫漸層）
@@ -29,12 +30,15 @@ macOS 選單列小工具，用來**完全取代 Shottr**。Swift Package，無 X
 
 - `OCRCore`：純邏輯，所有排版規則都在 `TextAssembler`，改規則先加測試
 - `ZhOCR`：AppKit 選單列 App，截圖借用系統 `/usr/sbin/screencapture -i`
-  - `AppDelegate`：選單、設定（UserDefaults）、截圖→預覽、OCR 流程
+  - `AppDelegate`：選單（只留截圖／OCR／打開存檔資料夾／設定…／結束）、截圖→預覽、OCR 流程
+  - `SettingsWindow`：SwiftUI 設定視窗（⌘,），用 `@AppStorage` 跟 AppDelegate 共用同一組 UserDefaults 鍵
   - `PreviewPanel`：截圖預覽小視窗（不搶焦點的 NSPanel）
   - `Toast`：螢幕上方的短暫提示
   - `HotKey`：Carbon 全域快捷鍵
 
 ## 注意
+
+- SwiftUI 不能用 `@State`／`@Observable` 等巨集：只有 Command Line Tools 時找不到 SwiftUIMacros 外掛會編譯失敗，改用 `ObservableObject` + `@ObservedObject`
 
 - 從暫存檔讀圖一律用 `loadImageIntoMemory`（完整解碼後才刪檔），CGImageSource 預設延遲解碼，提早刪檔會讓 OCR 拿到殘缺的圖
 - 快捷鍵 ⌃1／⌘O 是使用者在 Shottr 的習慣按法，刻意沿用，不要改成別的；和 Shottr 同時執行會註冊失敗
