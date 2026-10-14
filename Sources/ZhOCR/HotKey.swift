@@ -7,11 +7,14 @@ final class HotKey {
     private static var handlers: [UInt32: () -> Void] = [:]
     private static var installed = false
 
+    /// 註冊失敗通常是別的 App（例如 Shottr）已經佔用同一組鍵
+    let registered: Bool
+
     init(keyCode: UInt32, modifiers: UInt32, id: UInt32, handler: @escaping () -> Void) {
         HotKey.handlers[id] = handler
         HotKey.installHandlerOnce()
         let hotKeyID = EventHotKeyID(signature: OSType(0x5A48_4F43), id: id) // 'ZHOC'
-        RegisterEventHotKey(keyCode, modifiers, hotKeyID, GetApplicationEventTarget(), 0, &ref)
+        registered = RegisterEventHotKey(keyCode, modifiers, hotKeyID, GetApplicationEventTarget(), 0, &ref) == noErr
     }
 
     deinit {
