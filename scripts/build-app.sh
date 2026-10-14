@@ -12,8 +12,14 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/ZhOCR"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 
-# 本機自簽（ad-hoc）。注意：每次重新打包簽章都會變，
-# macOS 可能會要求重新授權「螢幕錄製」。
-codesign --force --sign - "$APP"
+# 有本機憑證就用它簽（scripts/create-signing-cert.sh 建立），螢幕錄製權限不會因重新打包而失效；
+# 沒有就退回 ad-hoc，每次打包後要重新授權。
+IDENTITY="ZhOCR Local Signing"
+if security find-certificate -c "$IDENTITY" >/dev/null 2>&1; then
+    codesign --force --sign "$IDENTITY" "$APP"
+else
+    echo "提醒：找不到「$IDENTITY」憑證，改用 ad-hoc 簽章（先跑 scripts/create-signing-cert.sh 可避免重複授權）"
+    codesign --force --sign - "$APP"
+fi
 
 echo "完成：$APP"

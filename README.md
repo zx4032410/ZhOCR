@@ -18,6 +18,7 @@ macOS 選單列小工具，取代 Shottr 最常用的兩個功能：區域截圖
 需求：macOS 14 以上、Xcode Command Line Tools（不需要完整 Xcode）。
 
 ```bash
+./scripts/create-signing-cert.sh   # 第一次：建立本機簽章憑證
 ./scripts/install.sh
 ```
 
@@ -30,7 +31,7 @@ macOS 選單列小工具，取代 Shottr 最常用的兩個功能：區域截圖
 
 > ⌘O 是全域快捷鍵，所有 App 裡的「打開檔案」（⌘O）都會變成文字辨識。
 
-> 每次重新打包，本機自簽的簽章都會改變，macOS 可能要你重新授權一次。
+> 有跑過 `create-signing-cert.sh` 的話，之後重新打包不用重新授權；沒跑的話每次打包後都要再授權一次。
 
 ## 命令列測試
 

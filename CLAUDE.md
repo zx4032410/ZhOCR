@@ -20,5 +20,5 @@ macOS 選單列小工具：⌃1 區域截圖（複製＋存檔）、⌘O 文字�
 - 從暫存檔讀圖一律用 `loadImageIntoMemory`（完整解碼後才刪檔），CGImageSource 預設延遲解碼，提早刪檔會讓 OCR 拿到殘缺的圖
 - 快捷鍵 ⌃1／⌘O 是使用者在 Shottr 的習慣按法，刻意沿用，不要改成別的；和 Shottr 同時執行會註冊失敗
 - 只支援 macOS（Vision、Carbon、ScreenCaptureKit 權限），沒有 Windows 版
-- ad-hoc 簽章每次打包都會變，螢幕錄製權限可能要重新授權
+- 用鑰匙圈裡的「ZhOCR Local Signing」自簽憑證簽名（`scripts/create-signing-cert.sh`），designated requirement 固定，重新打包不會讓螢幕錄製權限失效；沒有憑證時 build-app.sh 退回 ad-hoc
 - 設計依據與 Shottr 的差異記在 `docs/shottr-ocr-analysis.md`；不要複製 Shottr 的程式碼，只參考行為
