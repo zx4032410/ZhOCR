@@ -1,19 +1,37 @@
 # CLAUDE.md — 截字（ZhOCR）
 
-macOS 選單列小工具：⌃1 區域截圖（複製＋存檔）、⌘O 文字辨識。用來取代 Shottr。Swift Package，無 Xcode 專案檔。
+macOS 選單列小工具，用來**完全取代 Shottr**。Swift Package，無 Xcode 專案檔。
+
+## 使用者與需求（2026-10-14 確認）
+
+- 使用者 Kai：台灣的產品經理，非工程背景；解釋請用繁體中文和生活比喻
+- 只用 Shottr 的兩個功能，截字只做這兩件事：
+  - **⌃1 區域截圖** → 右下角預覽小視窗，下方只要「複製／儲存／OCR」三顆按鈕（⌘C／⌘S／⌘T，Esc 關閉）。截完自動複製；自動存檔預設關閉，按「儲存」存到「下載」資料夾
+  - **⌘O 文字辨識** → 框選 → 文字進剪貼簿，畫面上方 Toast 顯示字數
+- 不需要：標註編輯、釘選、上傳、捲動截圖
+- 回饋一律用 App 內 `Toast`／預覽視窗上的提示，不用系統通知（ad-hoc 時代通知完全沒顯示）
+
+## 現況
+
+- v0.1.0 已安裝在 `/Applications/截字.app`，使用者日常在用；14 個排版單元測試通過
+- 可能的下一步（使用者還沒要求，別主動做）：中英之間自動加空白、簡轉繁、自訂快捷鍵、存檔時縮成 1x、拖曳預覽圖到其他 App
 
 ## 指令
 
 - 測試：`./scripts/test.sh`（swift-testing，不是 XCTest）。不要直接 `swift test`：只有 Command Line Tools 時常報 `TestingMacros plugin not found`，腳本會補上外掛路徑
 - 用 App 實際流程重現 ⌘O：`.build/debug/ZhOCR --simulate-ocr <圖片>`，結果看 `~/Library/Caches/local.kai.ZhOCR/last-ocr.{png,txt}`
 - 看預覽視窗版面：`.build/debug/ZhOCR --render-preview <圖片> <輸出.png>`
-- 打包：`./scripts/build-app.sh` → `build/截字.app`；安裝：`./scripts/install.sh` → `/Applications/截字.app`
+- 打包：`./scripts/build-app.sh` → `build/截字.app`；安裝：`./scripts/install.sh` → `/Applications/截字.app`（會結束舊版並重開；改完程式要讓使用者實測就跑這個）
 - 不開 UI 驗證辨識：`build/截字.app/Contents/MacOS/ZhOCR --file <圖片>`
 
 ## 結構
 
 - `OCRCore`：純邏輯，所有排版規則都在 `TextAssembler`，改規則先加測試
 - `ZhOCR`：AppKit 選單列 App，截圖借用系統 `/usr/sbin/screencapture -i`
+  - `AppDelegate`：選單、設定（UserDefaults）、截圖→預覽、OCR 流程
+  - `PreviewPanel`：截圖預覽小視窗（不搶焦點的 NSPanel）
+  - `Toast`：螢幕上方的短暫提示
+  - `HotKey`：Carbon 全域快捷鍵
 
 ## 注意
 
@@ -21,4 +39,5 @@ macOS 選單列小工具：⌃1 區域截圖（複製＋存檔）、⌘O 文字�
 - 快捷鍵 ⌃1／⌘O 是使用者在 Shottr 的習慣按法，刻意沿用，不要改成別的；和 Shottr 同時執行會註冊失敗
 - 只支援 macOS（Vision、Carbon、ScreenCaptureKit 權限），沒有 Windows 版
 - 用鑰匙圈裡的「ZhOCR Local Signing」自簽憑證簽名（`scripts/create-signing-cert.sh`），designated requirement 固定，重新打包不會讓螢幕錄製權限失效；沒有憑證時 build-app.sh 退回 ad-hoc
+- 逆向工程用 REA MCP + Ghidra（brew 版 12.1.4）；Shottr 是 universal binary，要先 `lipo -thin arm64` 才能給 Ghidra 分析
 - 設計依據與 Shottr 的差異記在 `docs/shottr-ocr-analysis.md`；不要複製 Shottr 的程式碼，只參考行為
