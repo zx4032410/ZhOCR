@@ -31,6 +31,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         set { defaults.set(newValue, forKey: "simplifiedFirst") }
     }
 
+    private var recognitionLanguage: RecognitionLanguage {
+        RecognitionLanguage(rawValue: defaults.string(forKey: "recognitionLanguage") ?? "") ?? .chinese
+    }
+
     /// 截圖後複製到剪貼簿（對應 Shottr 的 afterGrabCopy）
     private var copyAfterCapture: Bool {
         get { defaults.object(forKey: "copyAfterCapture") as? Bool ?? true }
@@ -330,7 +334,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 在背景辨識，結果放進剪貼簿，再把一句話的結果交給 report 顯示
     private func runOCR(_ image: CGImage, report: @escaping (String) -> Void) {
         let settings = OCRSettings(
-            languages: simplifiedFirst ? OCRSettings.simplifiedFirst : OCRSettings.traditionalFirst,
+            language: recognitionLanguage, simplifiedFirst: simplifiedFirst,
             assemble: AssembleOptions(joinMode: joinMode, normalizePunctuation: normalizePunctuation),
             scale: NSScreen.main?.backingScaleFactor ?? 2)
 
@@ -381,7 +385,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             CGImageDestinationFinalize(dest)
         }
         let log = "\(Date()) size=\(image.width)x\(image.height) scale=\(settings.scale) "
-            + "minPt=\(settings.minimumTextPoints) langs=\(settings.languages)\n"
+            + "minPt=\(settings.minimumTextPoints) langs=\(settings.languages) auto=\(settings.automaticallyDetectsLanguage)\n"
         try? log.write(to: diagnosisFolder.appendingPathComponent("last-ocr.txt"), atomically: true, encoding: .utf8)
     }
 

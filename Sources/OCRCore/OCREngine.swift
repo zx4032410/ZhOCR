@@ -51,9 +51,33 @@ public struct Barcode: Sendable, Equatable {
     }
 }
 
+/// 設定視窗裡的「辨識語言」。
+/// Vision 實際上只看清單的第一個語言（2026-10-19 實測：日文排第二對「く」毫無幫助，
+/// 中文排第一時韓文整段讀成空白），所以要切語言就得換掉第一順位，不能只往後加。
+public enum RecognitionLanguage: String, CaseIterable, Sendable {
+    case chinese, japanese, korean, auto
+
+    /// 給 Vision 的語言清單；simplifiedFirst 決定繁簡中文誰在前
+    public func languages(simplifiedFirst: Bool) -> [String] {
+        let zh = simplifiedFirst ? ["zh-Hans", "zh-Hant"] : ["zh-Hant", "zh-Hans"]
+        switch self {
+        case .chinese: return zh + ["en-US"]
+        case .japanese: return ["ja-JP"] + zh + ["en-US"]
+        case .korean: return ["ko-KR", "en-US"]
+        // 自動偵測時日文排第一：實測短詞「花咲く道」只有這樣才讀對，中文、韓文不受影響
+        case .auto: return ["ja-JP"] + zh + ["ko-KR", "en-US"]
+        }
+    }
+
+    /// 自動偵測中日韓都讀得到，代價是中英混排變差（iPhone 會讀成 ¡Phone），所以不當預設
+    public var detectsAutomatically: Bool { self == .auto }
+}
+
 public struct OCRSettings: Sendable {
     /// 辨識語言，順序即優先順序
     public var languages: [String]
+    /// 讓 Vision 自己判斷是哪種語言（清單仍當作提示）
+    public var automaticallyDetectsLanguage = false
     public var assemble: AssembleOptions
     /// 螢幕縮放倍率（Retina = 2），用來換算最小字高
     public var scale: CGFloat
@@ -65,6 +89,12 @@ public struct OCRSettings: Sendable {
         self.languages = languages
         self.assemble = assemble
         self.scale = scale
+    }
+
+    public init(language: RecognitionLanguage, simplifiedFirst: Bool = false,
+                assemble: AssembleOptions = .init(), scale: CGFloat = 2) {
+        self.init(languages: language.languages(simplifiedFirst: simplifiedFirst), assemble: assemble, scale: scale)
+        automaticallyDetectsLanguage = language.detectsAutomatically
     }
 
     public static let traditionalFirst = ["zh-Hant", "zh-Hans", "en-US"]
@@ -93,6 +123,7 @@ public enum OCREngine {
         request.recognitionLevel = fast ? .fast : .accurate
         request.revision = VNRecognizeTextRequest.currentRevision
         request.recognitionLanguages = supported(settings.languages, request: request)
+        request.automaticallyDetectsLanguage = settings.automaticallyDetectsLanguage
         request.minimumTextHeight = Float(settings.minimumTextPoints * settings.scale / CGFloat(image.height))
 
         let handler = VNImageRequestHandler(cgImage: image, options: [:])

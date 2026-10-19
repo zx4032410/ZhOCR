@@ -187,7 +187,8 @@ public enum TextAssembler {
 
     // MARK: - 字元分類
 
-    /// 中日韓文字、注音、假名、韓文與全形符號
+    /// 不用空白分詞、標點用全形的文字：中日文字、注音、假名與全形符號。
+    /// 韓文刻意不算：它跟英文一樣用空白分詞、用半形標點，算進來會被黏成一串、句點變「。」
     public static func isCJK(_ c: Character) -> Bool {
         guard let v = c.unicodeScalars.first?.value else { return false }
         switch v {
@@ -195,7 +196,6 @@ public enum TextAssembler {
              0x3040...0x30FF, // 假名
              0x3100...0x312F, 0x31A0...0x31BF, // 注音
              0x3400...0x4DBF, 0x4E00...0x9FFF, 0xF900...0xFAFF, 0x20000...0x2FA1F, // 漢字
-             0xAC00...0xD7AF, // 韓文
              0xFF00...0xFFEF: // 全形
             return true
         default:

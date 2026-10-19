@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import OCRCore
 
-// 命令列模式：ZhOCR --file 圖片路徑 [--keep-lines] [--raw-punct] [--hans]
+// 命令列模式：ZhOCR --file 圖片路徑 [--keep-lines] [--raw-punct] [--hans] [--lang chinese|japanese|korean|auto]
 // 方便不開 UI 直接測辨識結果
 let args = CommandLine.arguments
 if let i = args.firstIndex(of: "--file"), i + 1 < args.count {
@@ -49,8 +49,9 @@ enum CLI {
             FileHandle.standardError.write(Data("讀不到圖片：\(path)\n".utf8))
             return 1
         }
+        let language = args.firstIndex(of: "--lang").flatMap { $0 + 1 < args.count ? RecognitionLanguage(rawValue: args[$0 + 1]) : nil }
         var settings = OCRSettings(
-            languages: args.contains("--hans") ? OCRSettings.simplifiedFirst : OCRSettings.traditionalFirst,
+            language: language ?? .chinese, simplifiedFirst: args.contains("--hans"),
             assemble: AssembleOptions(joinMode: args.contains("--keep-lines") ? .keepLines : .smart,
                                       normalizePunctuation: !args.contains("--raw-punct")),
             scale: 1)

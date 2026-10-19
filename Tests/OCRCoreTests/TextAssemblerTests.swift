@@ -48,6 +48,12 @@ private func line(_ text: String, x: CGFloat = 0, y: CGFloat, width: CGFloat = 4
         #expect(TextAssembler.assemble(lines, options: options) == "第一行\n第二行")
     }
 
+    @Test func 韓文接行補空白() {
+        // 韓文跟英文一樣用空白分詞
+        let lines = [line("오늘 서울의 날씨가", y: 100), line("아주 좋네요.", y: 75, width: 200)]
+        #expect(TextAssembler.assemble(lines) == "오늘 서울의 날씨가 아주 좋네요.")
+    }
+
     @Test func 空結果() {
         #expect(TextAssembler.assemble([line("   ", y: 0)]) == "")
     }
@@ -77,6 +83,15 @@ private func line(_ text: String, x: CGFloat = 0, y: CGFloat, width: CGFloat = 4
 
     @Test func 保留中英混排空白() {
         #expect(norm("使用 Swift 開發") == "使用 Swift 開發")
+    }
+
+    @Test func 韓文保留詞間空白和半形標點() {
+        #expect(norm("오늘 서울의 날씨가 아주 좋네요.") == "오늘 서울의 날씨가 아주 좋네요.")
+        #expect(norm("안녕하세요, 만나서 반갑습니다!") == "안녕하세요, 만나서 반갑습니다!")
+    }
+
+    @Test func 日文跟中文一樣處理() {
+        #expect(norm("吾輩は猫である.名前はまだ無い.") == "吾輩は猫である。名前はまだ無い。")
     }
 
     @Test func 純英文不變() {

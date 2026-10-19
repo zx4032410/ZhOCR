@@ -46,6 +46,7 @@ struct SettingsView: View {
     @AppStorage("joinMode") private var joinMode: JoinMode = .smart
     @AppStorage("normalizePunctuation") private var normalizePunctuation = true
     @AppStorage("simplifiedFirst") private var simplifiedFirst = false
+    @AppStorage("recognitionLanguage") private var recognitionLanguage: RecognitionLanguage = .chinese
 
     @ObservedObject var model: SettingsModel
 
@@ -69,6 +70,15 @@ struct SettingsView: View {
             }
 
             Section("文字辨識（⌘O）") {
+                Picker(selection: $recognitionLanguage) {
+                    Text("中文").tag(RecognitionLanguage.chinese)
+                    Text("日文").tag(RecognitionLanguage.japanese)
+                    Text("韓文").tag(RecognitionLanguage.korean)
+                    Text("自動偵測").tag(RecognitionLanguage.auto)
+                } label: {
+                    Text("辨識語言")
+                    Text("自動偵測可讀中日韓，但中英混排較不準")
+                }
                 Picker("換行", selection: $joinMode) {
                     Text("智慧合併換行").tag(JoinMode.smart)
                     Text("保留原本換行").tag(JoinMode.keepLines)
@@ -76,6 +86,7 @@ struct SettingsView: View {
                 .pickerStyle(.radioGroup)
                 Toggle("自動校正全形／半形標點", isOn: $normalizePunctuation)
                 Toggle("簡體中文優先", isOn: $simplifiedFirst)
+                    .disabled(recognitionLanguage == .korean)
             }
 
             Section("一般") {
