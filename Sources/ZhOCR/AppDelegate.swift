@@ -343,7 +343,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let message: String
             do {
                 let result = try OCREngine.recognize(image, settings: settings)
-                Self.appendDiagnosis("result kind=\(result.kind) chars=\(result.text.count)")
+                Self.appendDiagnosis("result kind=\(result.kind) chars=\(result.text.count) detected=\(result.language.map(\.rawValue) ?? "-")")
                 if result.text.isEmpty {
                     message = "沒有找到文字"
                 } else {

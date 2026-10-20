@@ -19,6 +19,8 @@ public struct OCRResult: Sendable {
     public enum Kind: Sendable { case text, qrCode, isbn, barcode }
     public var kind: Kind
     public var text: String
+    /// 最後用哪個語言讀的（條碼為 nil）
+    public var language: RecognitionLanguage? = nil
 }
 
 /// Vision 讀到的一個條碼
@@ -71,6 +73,23 @@ public enum RecognitionLanguage: String, CaseIterable, Sendable {
 
     /// 自動偵測中日韓都讀得到，代價是中英混排變差（iPhone 會讀成 ¡Phone），所以不當預設
     public var detectsAutomatically: Bool { self == .auto }
+
+    /// 看自動偵測讀出來的字是哪種文字，決定正式要用哪個語言讀。
+    /// 韓文要比漢字多才算（避免中文裡誤讀出的零星韓文字）；有假名就是日文，中文不會有假名。
+    public static func detect(in text: String) -> RecognitionLanguage {
+        var hangul = 0, kana = 0, han = 0
+        for scalar in text.unicodeScalars {
+            switch scalar.value {
+            case 0xAC00...0xD7A3, 0x1100...0x11FF, 0x3130...0x318F: hangul += 1
+            case 0x3041...0x309F, 0x30A1...0x30FA, 0x30FD...0x30FF, 0x31F0...0x31FF: kana += 1
+            case 0x4E00...0x9FFF, 0x3400...0x4DBF: han += 1
+            default: break
+            }
+        }
+        if hangul > 0 && hangul >= han { return .korean }
+        if kana > 0 { return .japanese }
+        return .chinese
+    }
 }
 
 public struct OCRSettings: Sendable {
@@ -78,6 +97,9 @@ public struct OCRSettings: Sendable {
     public var languages: [String]
     /// 讓 Vision 自己判斷是哪種語言（清單仍當作提示）
     public var automaticallyDetectsLanguage = false
+    /// 先用自動偵測讀一次，看是韓文、日文還是中文，再用那個語言正式讀（中文模式專用）
+    public var routesByScript = false
+    public var simplifiedFirst = false
     public var assemble: AssembleOptions
     /// 螢幕縮放倍率（Retina = 2），用來換算最小字高
     public var scale: CGFloat
@@ -95,6 +117,17 @@ public struct OCRSettings: Sendable {
                 assemble: AssembleOptions = .init(), scale: CGFloat = 2) {
         self.init(languages: language.languages(simplifiedFirst: simplifiedFirst), assemble: assemble, scale: scale)
         automaticallyDetectsLanguage = language.detectsAutomatically
+        routesByScript = language == .chinese
+        self.simplifiedFirst = simplifiedFirst
+    }
+
+    /// 同一組設定換成另一個語言（不再做偵測）
+    func with(_ language: RecognitionLanguage) -> OCRSettings {
+        var s = self
+        s.languages = language.languages(simplifiedFirst: simplifiedFirst)
+        s.automaticallyDetectsLanguage = language.detectsAutomatically
+        s.routesByScript = false
+        return s
     }
 
     public static let traditionalFirst = ["zh-Hant", "zh-Hans", "en-US"]
@@ -103,6 +136,7 @@ public struct OCRSettings: Sendable {
 
 /// 流程比照 Shottr 1.9.3（見 docs/shottr-ocr-analysis.md）：
 /// 先找條碼（QR Code、書背 ISBN 等）→ 精準模式辨識 → 若結果為空改用快速模式重試。
+/// 中文模式多一步：先自動偵測讀一次判斷文字種類，再用對的語言正式讀（Vision 只看第一順位語言）。
 public enum OCREngine {
     public static func recognize(_ image: CGImage, settings: OCRSettings = .init()) throws -> OCRResult {
         guard image.width >= 4, image.height >= 4 else { throw OCRError.imageTooSmall }
@@ -111,11 +145,20 @@ public enum OCREngine {
             return codes
         }
 
+        var settings = settings
+        var language: RecognitionLanguage? = nil
+        if settings.routesByScript {
+            let probe = try recognizeLines(image, settings: settings.with(.auto), fast: false)
+            let detected = RecognitionLanguage.detect(in: probe.map(\.text).joined())
+            settings = settings.with(detected)
+            language = detected
+        }
+
         var lines = try recognizeLines(image, settings: settings, fast: false)
         if lines.isEmpty {
             lines = try recognizeLines(image, settings: settings, fast: true)
         }
-        return OCRResult(kind: .text, text: TextAssembler.assemble(lines, options: settings.assemble))
+        return OCRResult(kind: .text, text: TextAssembler.assemble(lines, options: settings.assemble), language: language)
     }
 
     public static func recognizeLines(_ image: CGImage, settings: OCRSettings, fast: Bool) throws -> [OCRLine] {

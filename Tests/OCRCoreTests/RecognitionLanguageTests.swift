@@ -4,7 +4,8 @@ import Foundation
 import Testing
 @testable import OCRCore
 
-@Suite struct RecognitionLanguageTests {
+/// 依序執行：多個開了自動偵測的 Vision 請求同時跑會互相卡死（2026-10-20 實測，CPU 0% 不動）
+@Suite(.serialized) struct RecognitionLanguageTests {
     @Test func 中文維持原本的順序() {
         #expect(RecognitionLanguage.chinese.languages(simplifiedFirst: false) == OCRSettings.traditionalFirst)
         #expect(RecognitionLanguage.chinese.languages(simplifiedFirst: true) == OCRSettings.simplifiedFirst)
@@ -52,12 +53,46 @@ import Testing
         #expect(result.text == text)
     }
 
-    @Test func 中文模式讀不到韓文() throws {
-        // 記錄現況：預設中文時韓文會變空白，使用者得切語言
+    // MARK: - 中文模式依文字種類改讀（2026-10-20：韓文字幕在中文模式讀成「I,IJ 74x401」）
+
+    @Test(arguments: [
+        ("지금 걱정이 되는 게", RecognitionLanguage.korean),
+        ("iPhone 사용법", .korean),
+        ("花咲く道", .japanese),
+        ("吾輩は猫である", .japanese),
+        ("這本書的價格是新台幣三百元", .chinese),
+        ("iPhone 17 Pro 上市", .chinese),
+        ("Hello world", .chinese),
+        ("", .chinese),
+        // 漢字比韓文多：多半是中文裡被誤讀出一兩個韓文字，不切
+        ("圖書館藏書檢索이", .chinese),
+    ])
+    func 依文字種類判斷語言(text: String, expected: RecognitionLanguage) {
+        #expect(RecognitionLanguage.detect(in: text) == expected)
+    }
+
+    @Test func 只有中文模式會先偵測再改讀() {
+        #expect(OCRSettings(language: .chinese).routesByScript)
+        for language in [RecognitionLanguage.japanese, .korean, .auto] {
+            #expect(!OCRSettings(language: language).routesByScript)
+        }
+    }
+
+    @Test(arguments: [
+        ("사랑", "AppleSDGothicNeo-Regular", RecognitionLanguage.korean),
+        ("오늘 서울의 날씨가 아주 좋네요.", "AppleSDGothicNeo-Regular", .korean),
+        ("花咲く道", "HiraMinProN-W3", .japanese),
+        ("吾輩は猫である。名前はまだ無い。", "HiraMinProN-W3", .japanese),
+        ("這本書的價格是新台幣三百元，運費另計。", "PingFangTC-Regular", .chinese),
+        ("學習與實踐：圖書館藏書檢索", "PingFangTC-Regular", .chinese),
+        ("新款 iPhone 17 Pro 的價格", "PingFangTC-Regular", .chinese),
+    ])
+    func 中文模式自動改讀韓文日文(text: String, font: String, expected: RecognitionLanguage) throws {
         var settings = OCRSettings(language: .chinese, scale: 1)
         settings.minimumTextPoints = 0
-        let result = try OCREngine.recognize(render("사랑", font: "AppleSDGothicNeo-Regular", size: 32), settings: settings)
-        #expect(result.text != "사랑")
+        let result = try OCREngine.recognize(render(text, font: font, size: 32), settings: settings)
+        #expect(result.text == text)
+        #expect(result.language == expected)
     }
 
     /// 白底黑字，四周留一個字高的空白

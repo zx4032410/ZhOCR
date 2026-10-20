@@ -77,7 +77,7 @@ struct SettingsView: View {
                     Text("自動偵測").tag(RecognitionLanguage.auto)
                 } label: {
                     Text("辨識語言")
-                    Text("自動偵測可讀中日韓，但中英混排較不準")
+                    Text("中文模式遇到韓文或日文假名會自動改讀")
                 }
                 Picker("換行", selection: $joinMode) {
                     Text("智慧合併換行").tag(JoinMode.smart)

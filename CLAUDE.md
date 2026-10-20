@@ -13,7 +13,7 @@ macOS 選單列小工具，用來**完全取代 Shottr**。Swift Package，無 X
 
 ## 現況
 
-- v0.1.0 已安裝在 `/Applications/截字.app`，使用者日常在用；28 個單元測試通過（排版＋條碼＋辨識語言）
+- v0.1.0 已安裝在 `/Applications/截字.app`，使用者日常在用；30 個單元測試通過（排版＋條碼＋辨識語言）
 - 可能的下一步（使用者還沒要求，別主動做）：中英之間自動加空白、簡轉繁、自訂快捷鍵、拖曳預覽圖到其他 App
 
 ## 指令
@@ -41,6 +41,8 @@ macOS 選單列小工具，用來**完全取代 Shottr**。Swift Package，無 X
 - SwiftUI 不能用 `@State`／`@Observable` 等巨集：只有 Command Line Tools 時找不到 SwiftUIMacros 外掛會編譯失敗，改用 `ObservableObject` + `@ObservedObject`
 
 - Vision 只看語言清單的**第一個**語言：日文排第二對假名毫無幫助，中文排第一時韓文整段空白。設定視窗的「辨識語言」（預設中文）就是換第一順位；自動偵測讀得到中日韓，但中英混排會變差（iPhone→¡Phone），所以不當預設
+- 中文模式（預設）會先用自動偵測讀一次，依讀出的字是韓文／假名／其他，改用韓文／日文／中文正式讀（`RecognitionLanguage.detect`），多花約 0.1 秒；新版程式第一次辨識要先準備模型，可能慢到十幾秒，之後就正常
+- 多個開了自動偵測的 Vision 請求同時跑會卡死，所以 `RecognitionLanguageTests` 標成 `.serialized`
 - 韓文不算 `TextAssembler.isCJK`：它像英文一樣用空白分詞、用半形標點
 - 從暫存檔讀圖一律用 `loadImageIntoMemory`（完整解碼後才刪檔），CGImageSource 預設延遲解碼，提早刪檔會讓 OCR 拿到殘缺的圖
 - 快捷鍵 ⌃1／⌘O 是使用者在 Shottr 的習慣按法，刻意沿用，不要改成別的；和 Shottr 同時執行會註冊失敗
