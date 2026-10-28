@@ -359,7 +359,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     }
                 }
             } catch {
-                message = "辨識失敗：\(error.localizedDescription)"
+                Self.appendDiagnosis("error \(error)")
+                // OCRError 自己就帶「辨識失敗：」，不要再加一次
+                message = error is OCRError ? error.localizedDescription : "辨識失敗：\(error.localizedDescription)"
             }
             DispatchQueue.main.async {
                 if message == "沒有找到文字" { NSSound.beep() }

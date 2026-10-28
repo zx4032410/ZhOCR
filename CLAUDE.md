@@ -42,6 +42,7 @@ macOS 選單列小工具，用來**完全取代 Shottr**。Swift Package，無 X
 
 - Vision 只看語言清單的**第一個**語言：日文排第二對假名毫無幫助，中文排第一時韓文整段空白。設定視窗的「辨識語言」（預設中文）就是換第一順位；自動偵測讀得到中日韓，但中英混排會變差（iPhone→¡Phone），所以不當預設
 - 中文模式（預設）會先用自動偵測讀一次，依讀出的字是韓文／假名／其他，改用韓文／日文／中文正式讀（`RecognitionLanguage.detect`），多花約 0.1 秒；新版程式第一次辨識要先準備模型，可能慢到十幾秒，之後就正常
+- App 長時間開著時，系統可能清掉 `~/Library/Caches/local.kai.ZhOCR/com.apple.e5rt.e5bundlecache`（Vision 編好的模型），之後該程序每次辨識都報 `e5rtError 13`，重試沒用；`OCREngine.recognizeLines` 遇錯會改用 CPU 重跑並沿用到程序結束（第一次約慢 14 秒）。辨識錯誤會寫進 `last-ocr.txt`
 - 多個開了自動偵測的 Vision 請求同時跑會卡死，所以 `RecognitionLanguageTests` 標成 `.serialized`
 - 韓文不算 `TextAssembler.isCJK`：它像英文一樣用空白分詞、用半形標點
 - 從暫存檔讀圖一律用 `loadImageIntoMemory`（完整解碼後才刪檔），CGImageSource 預設延遲解碼，提早刪檔會讓 OCR 拿到殘缺的圖

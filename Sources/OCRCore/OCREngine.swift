@@ -1,5 +1,6 @@
 import CoreGraphics
 import CoreImage
+import CoreML
 import Foundation
 import Vision
 
@@ -161,17 +162,34 @@ public enum OCREngine {
         return OCRResult(kind: .text, text: TextAssembler.assemble(lines, options: settings.assemble), language: language)
     }
 
-    public static func recognizeLines(_ image: CGImage, settings: OCRSettings, fast: Bool) throws -> [OCRLine] {
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = fast ? .fast : .accurate
-        request.revision = VNRecognizeTextRequest.currentRevision
-        request.recognitionLanguages = supported(settings.languages, request: request)
-        request.automaticallyDetectsLanguage = settings.automaticallyDetectsLanguage
-        request.minimumTextHeight = Float(settings.minimumTextPoints * settings.scale / CGFloat(image.height))
+    /// 這個程序的神經引擎模型壞掉後改成一律用 CPU 辨識
+    private static let cpuFallback = Locked(false)
 
-        let handler = VNImageRequestHandler(cgImage: image, options: [:])
+    public static func recognizeLines(_ image: CGImage, settings: OCRSettings, fast: Bool) throws -> [OCRLine] {
+        func makeRequest(cpuOnly: Bool) -> VNRecognizeTextRequest {
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = fast ? .fast : .accurate
+            request.revision = VNRecognizeTextRequest.currentRevision
+            request.recognitionLanguages = supported(settings.languages, request: request)
+            request.automaticallyDetectsLanguage = settings.automaticallyDetectsLanguage
+            request.minimumTextHeight = Float(settings.minimumTextPoints * settings.scale / CGFloat(image.height))
+            if cpuOnly { useCPU(request) }
+            return request
+        }
+
+        // App 開著好幾天時，系統可能清掉 ~/Library/Caches 裡 Vision 編譯好的模型（e5bundlecache），
+        // 之後這個程序每次辨識都報 e5rtError 13，重試也沒用，只有重開 App 或改用 CPU 才會好（2026-10-28 實測）。
+        var request = makeRequest(cpuOnly: cpuFallback.value)
         do {
-            try handler.perform([request])
+            try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+        } catch where !cpuFallback.value {
+            request = makeRequest(cpuOnly: true)
+            do {
+                try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+                cpuFallback.value = true
+            } catch {
+                throw OCRError.visionFailed(error)
+            }
         } catch {
             throw OCRError.visionFailed(error)
         }
@@ -181,6 +199,13 @@ public enum OCREngine {
             guard let top = obs.topCandidates(1).first else { return nil }
             return OCRLine(text: top.string, box: VNImageRectForNormalizedRect(obs.boundingBox, w, h))
         }
+    }
+
+    static func useCPU(_ request: VNRequest) {
+        guard let stages = try? request.supportedComputeStageDevices,
+              let cpu = MLComputeDevice.allComputeDevices.first(where: { if case .cpu = $0 { return true } else { return false } })
+        else { return }
+        for stage in stages.keys { request.setComputeDevice(cpu, for: stage) }
     }
 
     /// 只留下這台 Mac 的 Vision 支援的語言，避免整個請求失敗
@@ -208,5 +233,16 @@ public enum OCREngine {
                 guard let payload = obs.payloadStringValue, !payload.isEmpty else { return nil }
                 return Barcode(symbology: obs.symbology, payload: payload)
             }
+    }
+}
+
+/// 多個辨識可能同時在背景跑，旗標要上鎖
+final class Locked<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _value: Value
+    init(_ value: Value) { _value = value }
+    var value: Value {
+        get { lock.withLock { _value } }
+        set { lock.withLock { _value = newValue } }
     }
 }
