@@ -183,6 +183,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - 區域截圖
 
     private var preview: PreviewPanel?
+    private var chat: ChatController?
 
     private func handleScreenshot(at url: URL) {
         defer {
@@ -202,28 +203,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showPreview(data: Data, image: NSImage) {
         preview?.close()
-        let panel = PreviewPanel(image: image)
+        chat = nil
         // 像素 ÷ 點 = 截圖時的螢幕倍率（Retina 是 2）
         let pixelScale = image.representations.first.map { CGFloat($0.pixelsWide) / max(image.size.width, 1) } ?? 1
+        let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        // 這張截圖的 OCR 只跑一次，AI 對話和 ⌘T 共用
+        let ocr = cg.map { OCRCache(image: $0, settings: ocrSettings) }
+
+        if let backend = ChatSettings.makeBackend(), let ocr {
+            // 給模型的圖縮成 1x：Retina 原圖對辨識沒幫助，只會讓請求變大變慢
+            let png = pixelScale > 1 ? Self.downscaled(data, by: pixelScale) ?? data : data
+            if let src = CGImageSourceCreateWithData(png as CFData, nil),
+               let small = CGImageSourceCreateImageAtIndex(src, 0, nil) {
+                chat = ChatController(backend: backend, image: small, png: png, ocr: ocr,
+                                      width: PreviewPanel.contentWidth(for: image, chat: true))
+            }
+        }
+        let panel = PreviewPanel(image: image, chat: chat?.view)
+        // 聊過天之後按複製／儲存不關預覽，不然對話就沒了
+        let chatting = { [weak self] in self?.chat?.view.started ?? false }
 
         // 複製／儲存完就收起預覽，提示改用畫面上方的 Toast
         panel.onCopy = { [weak self, weak panel] in
             self?.copyImage(data)
-            panel?.close()
+            if !chatting() { panel?.close() }
             Toast.show("已複製")
         }
         panel.onSave = { [weak self, weak panel] in
             guard let self else { return }
             // 失敗時 save() 已經跳錯誤 Toast，預覽留著讓使用者改按複製
             if self.save(data, pixelScale: pixelScale) != nil {
-                panel?.close()
+                if !chatting() { panel?.close() }
                 Toast.show("已存到「\(self.folderName)」")
             }
         }
         panel.onOCR = { [weak self, weak panel] in
-            guard let self, let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+            guard let self, let ocr else { return }
             panel?.flash("辨識中…")
-            self.runOCR(cg) { message in panel?.flash(message) }
+            self.runOCR(ocr) { message in panel?.flash(message) }
+        }
+        chat?.view.onCopyAnswer = { [weak panel] text in
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            panel?.flash("已複製回答")
         }
 
         var done: [String] = []
@@ -317,7 +339,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         guard let image = Self.loadImageIntoMemory(url) else { return }
         DispatchQueue.main.async {
-            self.runOCR(image) { message in Toast.show(message) }
+            self.runOCR(OCRCache(image: image, settings: self.ocrSettings)) { message in Toast.show(message) }
         }
     }
 
@@ -331,42 +353,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return CGImageSourceCreateImageAtIndex(src, 0, options)
     }
 
-    /// 在背景辨識，結果放進剪貼簿，再把一句話的結果交給 report 顯示
-    private func runOCR(_ image: CGImage, report: @escaping (String) -> Void) {
-        let settings = OCRSettings(
+    private var ocrSettings: OCRSettings {
+        OCRSettings(
             language: recognitionLanguage, simplifiedFirst: simplifiedFirst,
             assemble: AssembleOptions(joinMode: joinMode, normalizePunctuation: normalizePunctuation),
             scale: NSScreen.main?.backingScaleFactor ?? 2)
+    }
 
-        DispatchQueue.global(qos: .userInitiated).async {
-            Self.keepForDiagnosis(image, settings: settings)
+    /// 辨識（或沿用已辨識的結果），放進剪貼簿，再把一句話的結果交給 report 顯示
+    private func runOCR(_ cache: OCRCache, report: @escaping (String) -> Void) {
+        cache.get { result in
             let message: String
-            do {
-                let result = try OCREngine.recognize(image, settings: settings)
-                Self.appendDiagnosis("result kind=\(result.kind) chars=\(result.text.count) detected=\(result.language.map(\.rawValue) ?? "-")")
-                if result.text.isEmpty {
-                    message = "沒有找到文字"
-                } else {
-                    DispatchQueue.main.sync {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(result.text, forType: .string)
-                    }
-                    switch result.kind {
-                    case .isbn: message = "已複製 ISBN \(result.text.replacingOccurrences(of: "\n", with: "、"))"
-                    case .qrCode: message = "已複製 QR Code 內容"
-                    case .barcode: message = "已複製條碼 \(result.text.replacingOccurrences(of: "\n", with: "、"))"
-                    case .text: message = "已複製 \(result.text.count) 個字"
-                    }
+            switch result {
+            case .success(let result) where result.text.isEmpty:
+                message = "沒有找到文字"
+                NSSound.beep()
+            case .success(let result):
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(result.text, forType: .string)
+                switch result.kind {
+                case .isbn: message = "已複製 ISBN \(result.text.replacingOccurrences(of: "\n", with: "、"))"
+                case .qrCode: message = "已複製 QR Code 內容"
+                case .barcode: message = "已複製條碼 \(result.text.replacingOccurrences(of: "\n", with: "、"))"
+                case .text: message = "已複製 \(result.text.count) 個字"
                 }
-            } catch {
-                Self.appendDiagnosis("error \(error)")
+            case .failure(let error):
                 // OCRError 自己就帶「辨識失敗：」，不要再加一次
                 message = error is OCRError ? error.localizedDescription : "辨識失敗：\(error.localizedDescription)"
             }
-            DispatchQueue.main.async {
-                if message == "沒有找到文字" { NSSound.beep() }
-                report(message)
-            }
+            report(message)
         }
     }
 
@@ -380,7 +395,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return url
     }
 
-    private static func keepForDiagnosis(_ image: CGImage, settings: OCRSettings) {
+    fileprivate static func keepForDiagnosis(_ image: CGImage, settings: OCRSettings) {
         let url = diagnosisFolder.appendingPathComponent("last-ocr.png")
         if let dest = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) {
             CGImageDestinationAddImage(dest, image, nil)
@@ -391,11 +406,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         try? log.write(to: diagnosisFolder.appendingPathComponent("last-ocr.txt"), atomically: true, encoding: .utf8)
     }
 
-    private static func appendDiagnosis(_ line: String) {
+    fileprivate static func appendDiagnosis(_ line: String) {
         let url = diagnosisFolder.appendingPathComponent("last-ocr.txt")
         guard let handle = try? FileHandle(forWritingTo: url) else { return }
         handle.seekToEndOfFile()
         handle.write(Data((line + "\n").utf8))
         try? handle.close()
+    }
+}
+
+/// 一張截圖的 OCR 只跑一次：AI 對話第一次送出時才跑，之後追問和 ⌘T 都沿用。
+/// 只在主執行緒呼叫 get，辨識本身在背景跑
+final class OCRCache {
+    private let image: CGImage
+    private let settings: OCRSettings
+    private var result: Result<OCRResult, Error>?
+    private var waiting: [(Result<OCRResult, Error>) -> Void] = []
+
+    init(image: CGImage, settings: OCRSettings) {
+        self.image = image
+        self.settings = settings
+    }
+
+    func get(_ done: @escaping (Result<OCRResult, Error>) -> Void) {
+        if let result { done(result); return }
+        waiting.append(done)
+        guard waiting.count == 1 else { return } // 已經在跑了，等它跑完一起通知
+        let (image, settings) = (image, settings)
+        DispatchQueue.global(qos: .userInitiated).async {
+            AppDelegate.keepForDiagnosis(image, settings: settings)
+            let result = Result { try OCREngine.recognize(image, settings: settings) }
+            switch result {
+            case .success(let r):
+                AppDelegate.appendDiagnosis("result kind=\(r.kind) chars=\(r.text.count) detected=\(r.language.map(\.rawValue) ?? "-")")
+            case .failure(let error):
+                AppDelegate.appendDiagnosis("error \(error)")
+            }
+            DispatchQueue.main.async {
+                self.result = result
+                let waiting = self.waiting
+                self.waiting = []
+                waiting.forEach { $0(result) }
+            }
+        }
     }
 }

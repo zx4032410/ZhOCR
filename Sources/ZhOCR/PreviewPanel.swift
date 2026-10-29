@@ -3,6 +3,7 @@ import AppKit
 /// 截圖後出現在框選終點旁的預覽小視窗（參考 Shottr 的預覽視窗）。
 /// 用不搶焦點的面板：跳出來時你原本在打字的 App 不會失去焦點，
 /// 點一下面板後就能用 ⌘C／⌘S／⌘T，Esc 關閉。
+/// 有設定 AI 模型時，按鈕下方多一個對話框（ChatView，見 docs/ai-chat.md）。
 final class PreviewPanel: NSPanel {
     var onCopy: (() -> Void)?
     var onSave: (() -> Void)?
@@ -11,8 +12,15 @@ final class PreviewPanel: NSPanel {
     private let statusLabel = NSTextField(labelWithString: "")
     private let statusPill = NSView() // 包住 statusLabel 的深色膠囊，文字才能上下置中
     private var statusHide: DispatchWorkItem?
+    let chat: ChatView?
 
-    init(image: NSImage) {
+    /// 有對話框時面板加寬，回答才不會擠成一長條
+    static func contentWidth(for image: NSImage, chat: Bool) -> CGFloat {
+        max(fittedSize(for: image.size).width, chat ? 320 : 240)
+    }
+
+    init(image: NSImage, chat: ChatView? = nil) {
+        self.chat = chat
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
         isOpaque = false
@@ -24,7 +32,7 @@ final class PreviewPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
         let imageSize = Self.fittedSize(for: image.size)
-        let width = max(imageSize.width, 240) + 24
+        let width = Self.contentWidth(for: image, chat: chat != nil) + 24
 
         // 背景
         let background = NSVisualEffectView()
@@ -71,7 +79,7 @@ final class PreviewPanel: NSPanel {
         buttons.distribution = .fillEqually
         buttons.spacing = 8
 
-        for v in [close, imageView, statusPill, buttons] as [NSView] {
+        for v in [close, imageView, statusPill, buttons] + [chat].compactMap({ $0 }) as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             background.addSubview(v)
         }
@@ -102,8 +110,18 @@ final class PreviewPanel: NSPanel {
             buttons.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: 12),
             buttons.trailingAnchor.constraint(equalTo: background.trailingAnchor, constant: -12),
             buttons.heightAnchor.constraint(equalToConstant: 32),
-            buttons.bottomAnchor.constraint(equalTo: background.bottomAnchor, constant: -12),
         ])
+        if let chat {
+            NSLayoutConstraint.activate([
+                chat.topAnchor.constraint(equalTo: buttons.bottomAnchor, constant: 12),
+                chat.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: 12),
+                chat.bottomAnchor.constraint(equalTo: background.bottomAnchor, constant: -12),
+            ])
+            chat.onResize = { [weak self] in self?.fitContent() }
+            chat.onEscape = { [weak self] in self?.close() }
+        } else {
+            buttons.bottomAnchor.constraint(equalTo: background.bottomAnchor, constant: -12).isActive = true
+        }
 
         contentView = background
         setContentSize(background.fittingSize)
@@ -142,6 +160,21 @@ final class PreviewPanel: NSPanel {
         return NSPoint(x: x, y: y)
     }
 
+    /// 對話變長時重算高度：頂端固定不動往下長，碰到螢幕底就整個往上推
+    private func fitContent() {
+        guard let content = contentView else { return }
+        content.layoutSubtreeIfNeeded()
+        let size = content.fittingSize
+        guard abs(size.height - frame.height) > 0.5 else { return }
+        var rect = NSRect(x: frame.minX, y: frame.maxY - size.height, width: frame.width, height: size.height)
+        if let visible = screen?.visibleFrame {
+            if rect.minY < visible.minY + 8 { rect.origin.y = visible.minY + 8 }
+            if rect.maxY > visible.maxY - 8 { rect.origin.y = max(visible.maxY - 8 - rect.height, visible.minY + 8) }
+        }
+        setFrame(rect, display: true)
+        invalidateShadow()
+    }
+
     /// 在縮圖上短暫顯示一句提示
     func flash(_ text: String) {
         statusHide?.cancel()
@@ -159,9 +192,26 @@ final class PreviewPanel: NSPanel {
         super.keyDown(with: event)
     }
 
+    /// 選取回答文字時焦點在文字欄位上，Esc 會走到這裡
+    override func cancelOperation(_ sender: Any?) { closePanel() }
+
+    /// 目前焦點所在的文字區（對話輸入框，或被選取的回答）
+    private var focusedText: NSTextView? { firstResponder as? NSTextView }
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command else {
             return super.performKeyEquivalent(with: event)
+        }
+        // 選單列 App 沒有「編輯」選單，貼上／剪下／全選／還原要自己接給文字區
+        if let text = focusedText {
+            switch event.charactersIgnoringModifiers {
+            case "c" where text.selectedRange().length > 0: text.copy(nil); return true
+            case "v" where text.isEditable: text.paste(nil); return true
+            case "x" where text.isEditable: text.cut(nil); return true
+            case "a": text.selectAll(nil); return true
+            case "z" where text.isEditable: text.undoManager?.undo(); return true
+            default: break
+            }
         }
         switch event.charactersIgnoringModifiers {
         case "c": copyImage(); return true
@@ -182,7 +232,7 @@ final class PreviewPanel: NSPanel {
     // MARK: - 版面
 
     /// 縮圖最大 320×220 點，維持比例
-    private static func fittedSize(for size: NSSize) -> NSSize {
+    static func fittedSize(for size: NSSize) -> NSSize {
         guard size.width > 0, size.height > 0 else { return NSSize(width: 240, height: 140) }
         let scale = min(320 / size.width, 220 / size.height, 1)
         return NSSize(width: max(size.width * scale, 40), height: max(size.height * scale, 30))

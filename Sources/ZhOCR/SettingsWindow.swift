@@ -32,6 +32,8 @@ final class SettingsWindowController: NSWindowController {
 final class SettingsModel: ObservableObject {
     @Published var saveFolder = SettingsModel.currentSaveFolder()
     @Published var launchAtLogin = SMAppService.mainApp.status == .enabled
+    /// API Key 存鑰匙圈，不走 @AppStorage
+    @Published var apiKey = Keychain.read(ChatSettings.apiKeyAccount) ?? ""
 
     static func currentSaveFolder() -> URL {
         UserDefaults.standard.url(forKey: "saveFolder")
@@ -47,6 +49,12 @@ struct SettingsView: View {
     @AppStorage("normalizePunctuation") private var normalizePunctuation = true
     @AppStorage("simplifiedFirst") private var simplifiedFirst = false
     @AppStorage("recognitionLanguage") private var recognitionLanguage: RecognitionLanguage = .chinese
+    // 鍵名與預設值要跟 ChatSettings 一致
+    @AppStorage("chatBackend") private var chatBackend: ChatBackendKind = .appleLocal
+    @AppStorage("chatShortcutName") private var chatShortcutName = ChatSettings.defaultShortcutName
+    @AppStorage("chatBaseURL") private var chatBaseURL = ""
+    @AppStorage("chatModel") private var chatModel = ""
+    @AppStorage("chatSendsImage") private var chatSendsImage = true
 
     @ObservedObject var model: SettingsModel
 
@@ -89,6 +97,44 @@ struct SettingsView: View {
                     .disabled(recognitionLanguage == .korean)
             }
 
+            Section("AI 對話（截圖預覽下方）") {
+                Picker(selection: $chatBackend) {
+                    Text("關閉").tag(ChatBackendKind.off)
+                    Text("Apple 本機").tag(ChatBackendKind.appleLocal)
+                    Text("Apple 雲端（透過捷徑）").tag(ChatBackendKind.appleShortcut)
+                    Text("OpenAI 相容 API").tag(ChatBackendKind.openAICompatible)
+                } label: {
+                    Text("模型來源")
+                    Text(backendNote)
+                }
+                switch chatBackend {
+                case .appleShortcut:
+                    TextField("捷徑名稱", text: $chatShortcutName, prompt: Text(ChatSettings.defaultShortcutName))
+                    LabeledContent {
+                        Button("打開捷徑 App") {
+                            NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Shortcuts.app"))
+                        }
+                    } label: {
+                        Text("建立方式")
+                        Text("新增同名捷徑，加入「使用 Cloud 模型」動作，提示欄只放「捷徑輸入」變數，其他留給截字填")
+                    }
+                case .openAICompatible:
+                    TextField(text: $chatBaseURL, prompt: Text("https://api.openai.com/v1")) {
+                        Text("網址")
+                        Text("填到 /v1 為止，例如 Ollama 是 http://localhost:11434/v1")
+                    }
+                    TextField("模型", text: $chatModel, prompt: Text("gpt-4o-mini、gemini-2.5-flash…"))
+                    SecureField("API Key", text: $model.apiKey, prompt: Text("本機模型可留空"))
+                        .onChange(of: model.apiKey) { _, key in Keychain.write(key, account: ChatSettings.apiKeyAccount) }
+                    Toggle(isOn: $chatSendsImage) {
+                        Text("模型看得懂圖片")
+                        Text("沒打勾只送辨識出的文字；送圖被拒絕時也會自動改送文字")
+                    }
+                default:
+                    EmptyView()
+                }
+            }
+
             Section("一般") {
                 Toggle("登入時自動啟動", isOn: $model.launchAtLogin)
                     .onChange(of: model.launchAtLogin) { _, on in setLaunchAtLogin(on) }
@@ -97,6 +143,17 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .frame(width: 420)
         .fixedSize()
+    }
+
+    private var backendNote: String {
+        switch chatBackend {
+        case .off: return "預覽視窗不顯示對話框"
+        case .appleLocal:
+            if #available(macOS 27, *) { return "免設定，截圖不會離開這台 Mac；適合翻譯、摘要短文" }
+            return "需要 macOS 27 以上，這台 Mac 不會顯示對話框"
+        case .appleShortcut: return "比本機模型準，有每日次數上限；每次回答約 2～10 秒"
+        case .openAICompatible: return "Ollama、OpenAI、Gemini 等；網址不是本機就標成「雲端」"
+        }
     }
 
     private func chooseFolder() {
