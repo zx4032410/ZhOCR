@@ -54,6 +54,19 @@ enum ChatSettings {
     static var sendsImage: Bool { UserDefaults.standard.object(forKey: "chatSendsImage") as? Bool ?? true }
     static let apiKeyAccount = "openai-compatible-api-key"
 
+    /// 設定視窗「測試連線」送的內容：一張 64×64 的白圖（順便測模型收不收圖）加一句話
+    static func testInput() -> ChatInput? {
+        guard let context = CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.setFillColor(.white)
+        context.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+        guard let image = context.makeImage(),
+              let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return nil }
+        return ChatInput(history: [ChatMessage(.user, "這是連線測試，不用看圖，只回答「連線成功」四個字。")],
+                         ocrText: nil, image: image, png: png)
+    }
+
     /// 依設定建立模型來源；關閉、或這台 Mac 用不了時回 nil，預覽視窗就不顯示對話框
     static func makeBackend() -> ChatBackend? {
         switch kind {

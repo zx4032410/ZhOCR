@@ -23,6 +23,7 @@ macOS 選單列小工具，用來**完全取代 Shottr**。Swift Package，無 X
 - 用 App 實際流程重現 ⌘O：`.build/debug/ZhOCR --simulate-ocr <圖片>`，結果看 `~/Library/Caches/local.kai.ZhOCR/last-ocr.{png,txt}`
 - 看設定視窗版面：`.build/debug/ZhOCR --render-settings <輸出.png>`
 - 看預覽視窗版面：`.build/debug/ZhOCR --render-preview <圖片> <輸出.png> [--demo-chat]`（加 `--demo-chat` 放一段假對話）
+- 測試 AI 連線（同設定視窗的「測試連線」）：`.build/debug/ZhOCR --test-connection [--backend …]`。debug 執行檔讀得到安裝版存在鑰匙圈的 API Key，會真的打到使用者設定的服務
 - 不開 UI 問 AI：`.build/debug/ZhOCR --ask <圖片> <問題> [--then <追問>]… [--backend appleLocal|appleShortcut|openAICompatible]`。debug 執行檔的設定在 `defaults` 網域 `ZhOCR`（不是安裝版的 `local.kai.ZhOCR`），測完記得 `defaults delete ZhOCR`
 - 打包：`./scripts/build-app.sh` → `build/截字.app`；安裝：`./scripts/install.sh` → `/Applications/截字.app`（會結束舊版並重開；改完程式要讓使用者實測就跑這個）
 - 圖示：`./scripts/make-icon.sh` 依 `scripts/make-icon.swift` 重畫 `Resources/AppIcon.icns`（選單列的 text.viewfinder 放大＋藍紫漸層）

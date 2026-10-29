@@ -35,6 +35,34 @@ final class SettingsModel: ObservableObject {
     /// API Key 存鑰匙圈，不走 @AppStorage
     @Published var apiKey = Keychain.read(ChatSettings.apiKeyAccount) ?? ""
 
+    enum TestState: Equatable { case idle, testing, passed(String), failed(String) }
+    @Published var test = TestState.idle
+
+    /// 「測試連線」：用目前的設定實際問模型一句話。走跟預覽對話框同一段程式，
+    /// 所以網址、Key、模型名稱、捷徑名稱哪裡填錯，看到的錯誤訊息都跟實際使用時一樣
+    func testConnection() {
+        guard let backend = ChatSettings.makeBackend() else {
+            test = .failed("這台 Mac 用不了目前選的模型來源")
+            return
+        }
+        guard let input = ChatSettings.testInput() else { return }
+        test = .testing
+        Task { @MainActor in
+            let start = Date()
+            var notices: [String] = []
+            do {
+                let answer = try await backend.reply(input, onText: { _ in }, onNotice: { notices.append($0) })
+                let reply = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+                var summary = String(format: "成功，%.1f 秒。模型回答：", Date().timeIntervalSince(start))
+                    + (reply.count > 40 ? reply.prefix(40) + "…" : reply)
+                if !notices.isEmpty { summary += "\n" + notices.joined(separator: "\n") }
+                self.test = .passed(summary)
+            } catch {
+                self.test = .failed(error.localizedDescription)
+            }
+        }
+    }
+
     static func currentSaveFolder() -> URL {
         UserDefaults.standard.url(forKey: "saveFolder")
             ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
@@ -133,7 +161,17 @@ struct SettingsView: View {
                 default:
                     EmptyView()
                 }
+                if chatBackend != .off {
+                    LabeledContent {
+                        Button("測試") { model.testConnection() }
+                            .disabled(model.test == .testing)
+                    } label: {
+                        Text("測試連線")
+                        testStatus
+                    }
+                }
             }
+            .onChange(of: chatBackend) { _, _ in model.test = .idle }
 
             Section("一般") {
                 Toggle("登入時自動啟動", isOn: $model.launchAtLogin)
@@ -143,6 +181,15 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .frame(width: 420)
         .fixedSize()
+    }
+
+    @ViewBuilder private var testStatus: some View {
+        switch model.test {
+        case .idle: Text("用目前的設定實際問模型一句話")
+        case .testing: Text("測試中…")
+        case .passed(let summary): Text(summary).foregroundStyle(.green)
+        case .failed(let message): Text(message).foregroundStyle(.red)
+        }
     }
 
     private var backendNote: String {

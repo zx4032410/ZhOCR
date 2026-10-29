@@ -1,3 +1,4 @@
+import Combine
 import AppKit
 import SwiftUI
 import OCRCore
@@ -57,6 +58,23 @@ if let i = args.firstIndex(of: "--ask"), i + 2 < args.count {
     let questions = [args[i + 2]] + args.indices.filter { args[$0] == "--then" && $0 + 1 < args.count }.map { args[$0 + 1] }
     Task { @MainActor in exit(await CLI.ask(path: path, questions: questions)) }
     dispatchMain()
+}
+
+// 開發用：ZhOCR --test-connection [--backend …]，跟設定視窗的「測試連線」按鈕同一段程式
+if args.contains("--test-connection") {
+    if let j = args.firstIndex(of: "--backend"), j + 1 < args.count {
+        UserDefaults.standard.set(args[j + 1], forKey: "chatBackend")
+    }
+    let model = SettingsModel()
+    let watch = model.$test.sink { state in
+        switch state {
+        case .passed(let s): print("✓ " + s); exit(0)
+        case .failed(let s): print("✗ " + s); exit(1)
+        default: break
+        }
+    }
+    model.testConnection()
+    withExtendedLifetime(watch) { dispatchMain() }
 }
 
 let app = NSApplication.shared
