@@ -35,17 +35,25 @@ if let i = args.firstIndex(of: "--render-preview"), i + 2 < args.count,
     exit(0)
 }
 
-// 開發用：ZhOCR --render-settings 輸出.png，把設定視窗畫成圖檢查版面
+// 開發用：ZhOCR --render-settings 輸出.png [-settingsPane capture|ocr|chat|general]
+// 把設定視窗（含標題列與側欄）畫成圖檢查版面；-settingsPane 走 UserDefaults 參數網域，不會存進設定
 if let i = args.firstIndex(of: "--render-settings"), i + 1 < args.count {
     _ = NSApplication.shared
-    let view = NSHostingView(rootView: SettingsView(model: SettingsModel()))
-    view.frame = NSRect(origin: .zero, size: view.fittingSize)
-    view.layoutSubtreeIfNeeded()
-    if let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
-        view.cacheDisplay(in: view.bounds, to: rep)
-        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: args[i + 1]))
+    let out = URL(fileURLWithPath: args[i + 1])
+    guard let window = SettingsWindowController.shared.window else { exit(1) }
+    window.setFrameOrigin(NSPoint(x: -10000, y: -10000))
+    window.orderFrontRegardless()
+    // 等 SwiftUI 跑完版面與工具列再拍
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+        let view = window.contentView?.superview ?? window.contentView!
+        view.layoutSubtreeIfNeeded()
+        if let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: out)
+        }
+        exit(0)
     }
-    exit(0)
+    NSApp.run()
 }
 
 // 開發用：ZhOCR --ask 圖片 問題 [--then 追問]… [--backend appleLocal|appleShortcut|openAICompatible]

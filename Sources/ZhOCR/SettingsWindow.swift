@@ -9,9 +9,12 @@ final class SettingsWindowController: NSWindowController {
     static let shared = SettingsWindowController()
 
     private init() {
+        // 視窗標題跟著右邊頁面名稱走，由 SettingsView 裡的 WindowTitle 設定
         let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: SettingsModel())))
-        window.title = "截字 設定"
-        window.styleMask = [.titled, .closable]
+        // 側欄延伸到標題列下方（紅綠燈落在側欄裡），右邊頁面標題放在工具列，跟系統設定一樣
+        window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
+        window.toolbar = NSToolbar()
+        window.toolbarStyle = .unified
         window.isReleasedWhenClosed = false
         super.init(window: window)
     }
@@ -86,11 +89,45 @@ struct SettingsView: View {
 
     @ObservedObject var model: SettingsModel
 
+    /// 左側選到哪一頁；存起來，下次打開停在同一頁
+    @AppStorage("settingsPane") private var pane: SettingsPane = .capture
+
     var body: some View {
+        NavigationSplitView {
+            List(selection: Binding(get: { pane }, set: { if let p = $0 { pane = p } })) {
+                ForEach(SettingsPane.allCases) { item in
+                    Label { Text(item.title) } icon: { PaneIcon(pane: item) }
+                        .tag(item)
+                }
+            }
+            .navigationSplitViewColumnWidth(180)
+            .toolbar(removing: .sidebarToggle)
+        } detail: {
+            Group {
+                switch pane {
+                case .capture: capturePane
+                case .ocr: ocrPane
+                case .chat: chatPane
+                case .general: generalPane
+                }
+            }
+            .formStyle(.grouped)
+            // 視窗是 AppKit 開的，navigationTitle 傳不到標題列，直接改視窗標題
+            .background(WindowTitle(title: pane.title))
+        }
+        .frame(width: 700, height: 540)
+    }
+
+    private var capturePane: some View {
         Form {
-            Section("截圖之後（⌃1）") {
+            Section {
+                LabeledContent("快捷鍵") { KeyCaps(keys: ["⌃", "1"]) }
+            }
+            Section("截圖之後") {
                 Toggle("自動複製到剪貼簿", isOn: $copyAfterCapture)
                 Toggle("自動存檔", isOn: $saveAfterCapture)
+            }
+            Section("存檔") {
                 Toggle(isOn: $saveAt1x) {
                     Text("存檔縮成 1x")
                     Text("檔案約剩四分之一；剪貼簿仍是原解析度")
@@ -104,8 +141,15 @@ struct SettingsView: View {
                     }
                 }
             }
+        }
+    }
 
-            Section("文字辨識（⌘O）") {
+    private var ocrPane: some View {
+        Form {
+            Section {
+                LabeledContent("快捷鍵") { KeyCaps(keys: ["⌘", "O"]) }
+            }
+            Section("辨識") {
                 Picker(selection: $recognitionLanguage) {
                     Text("中文").tag(RecognitionLanguage.chinese)
                     Text("日文").tag(RecognitionLanguage.japanese)
@@ -115,17 +159,23 @@ struct SettingsView: View {
                     Text("辨識語言")
                     Text("中文模式遇到韓文或日文假名會自動改讀")
                 }
+                Toggle("簡體中文優先", isOn: $simplifiedFirst)
+                    .disabled(recognitionLanguage == .korean)
+            }
+            Section("排版") {
                 Picker("換行", selection: $joinMode) {
                     Text("智慧合併換行").tag(JoinMode.smart)
                     Text("保留原本換行").tag(JoinMode.keepLines)
                 }
                 .pickerStyle(.radioGroup)
                 Toggle("自動校正全形／半形標點", isOn: $normalizePunctuation)
-                Toggle("簡體中文優先", isOn: $simplifiedFirst)
-                    .disabled(recognitionLanguage == .korean)
             }
+        }
+    }
 
-            Section("AI 對話（截圖預覽下方）") {
+    private var chatPane: some View {
+        Form {
+            Section("模型") {
                 Picker(selection: $chatBackend) {
                     Text("關閉").tag(ChatBackendKind.off)
                     Text("Apple 本機").tag(ChatBackendKind.appleLocal)
@@ -161,7 +211,9 @@ struct SettingsView: View {
                 default:
                     EmptyView()
                 }
-                if chatBackend != .off {
+            }
+            if chatBackend != .off {
+                Section {
                     LabeledContent {
                         Button("測試") { model.testConnection() }
                             .disabled(model.test == .testing)
@@ -171,16 +223,17 @@ struct SettingsView: View {
                     }
                 }
             }
-            .onChange(of: chatBackend) { _, _ in model.test = .idle }
+        }
+        .onChange(of: chatBackend) { _, _ in model.test = .idle }
+    }
 
-            Section("一般") {
+    private var generalPane: some View {
+        Form {
+            Section {
                 Toggle("登入時自動啟動", isOn: $model.launchAtLogin)
                     .onChange(of: model.launchAtLogin) { _, on in setLaunchAtLogin(on) }
             }
         }
-        .formStyle(.grouped)
-        .frame(width: 420)
-        .fixedSize()
     }
 
     @ViewBuilder private var testStatus: some View {
@@ -223,5 +276,75 @@ struct SettingsView: View {
             Toast.show("無法設定自動啟動：\(error.localizedDescription)", symbol: "exclamationmark.triangle.fill", duration: 4)
             model.launchAtLogin = SMAppService.mainApp.status == .enabled
         }
+    }
+}
+
+/// 設定視窗左側的頁籤
+enum SettingsPane: String, CaseIterable, Identifiable {
+    case capture, ocr, chat, general
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .capture: return "截圖"
+        case .ocr: return "文字辨識"
+        case .chat: return "AI 對話"
+        case .general: return "一般"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .capture: return "camera.viewfinder"
+        case .ocr: return "text.viewfinder"
+        case .chat: return "bubble.left.and.text.bubble.right.fill"
+        case .general: return "gearshape.fill"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .capture: return .blue
+        case .ocr: return .indigo
+        case .chat: return .purple
+        case .general: return .gray
+        }
+    }
+}
+
+/// 側欄圖示：彩色圓角方塊配白色符號，跟系統設定同一種樣子
+private struct PaneIcon: View {
+    let pane: SettingsPane
+    var body: some View {
+        Image(systemName: pane.symbol)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 20, height: 20)
+            .background(pane.color.gradient, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+    }
+}
+
+/// 快捷鍵的鍵帽樣式，只顯示不能改（⌃1／⌘O 刻意沿用 Shottr 的按法）
+private struct KeyCaps: View {
+    let keys: [String]
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(keys, id: \.self) { key in
+                Text(key)
+                    .font(.system(size: 12, weight: .medium))
+                    .frame(minWidth: 22, minHeight: 20)
+                    .padding(.horizontal, 2)
+                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            }
+        }
+    }
+}
+
+/// 把 SwiftUI 的狀態寫到所在 NSWindow 的標題
+private struct WindowTitle: NSViewRepresentable {
+    let title: String
+    func makeNSView(context: Context) -> NSView { NSView() }
+    func updateNSView(_ view: NSView, context: Context) {
+        DispatchQueue.main.async { view.window?.title = title }
     }
 }
