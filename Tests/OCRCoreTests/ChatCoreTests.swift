@@ -89,4 +89,22 @@ import Testing
         #expect(OpenAIChat.isContextTooLong("Input exceeds the context window"))
         #expect(!OpenAIChat.isContextTooLong("Invalid API key"))
     }
+
+    @Test func 輕量Markdown轉成粗體與圓點() {
+        let raw = """
+        ### 重點整理
+        *   **定位**: 低延遲模型
+        - **效能**: 超越前代
+        未閉合的 **粗體測試
+        """
+        let spans = ChatMarkdown.parse(raw)
+        #expect(spans == [
+            ChatMarkdown.Span("重點整理", bold: true),
+            ChatMarkdown.Span("\n• ", bold: false),
+            ChatMarkdown.Span("定位", bold: true),
+            ChatMarkdown.Span(": 低延遲模型\n• ", bold: false),
+            ChatMarkdown.Span("效能", bold: true),
+            ChatMarkdown.Span(": 超越前代\n未閉合的 **粗體測試", bold: false),
+        ])
+    }
 }

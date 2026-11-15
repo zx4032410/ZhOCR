@@ -16,14 +16,22 @@ if let i = args.firstIndex(of: "--render-preview"), i + 2 < args.count,
     _ = NSApplication.shared
     var chat: ChatView?
     if args.contains("--demo-chat") {
-        let view = ChatView(width: PreviewPanel.contentWidth(for: image, chat: true), modelName: "Apple 本機",
-                            isLocal: true, placeholder: "問問這張截圖…（Enter 送出）")
-        view.appendQuestion(ChatView.translateLabel)
+        let view = ChatView(width: PreviewPanel.contentWidth(for: image, chat: true), modelName: "gemini-3.1-flash-lite",
+                            isLocal: false, placeholder: "問問這張截圖…（Enter 送出）")
+        view.appendQuestion("這是台灣最高的山，請問是什麼山？")
+        let shortRow = view.beginAnswer()
+        shortRow.update("這是玉山 (主峰)。")
+        shortRow.finish()
+
+        view.appendQuestion("這張圖說明了什麼？")
         let row = view.beginAnswer()
-        row.update("截字測試：繁體中文辨識\n書名：被討厭的勇氣\n定價新台幣 300 元，ISBN 978-986-137-195-3")
+        row.update("""
+            這張圖說明了 Gemini 3.1 Flash-Lite 模型，其重點如下：
+
+            *   **定位**: 目前成本效益最高的 Gemini 模型，專為低延遲、高流量且預算有限的任務設計。
+            *   **效能**: 品質超越 Gemini 2.5 Flash-Lite，關鍵能力與 Gemini 2.5 Flash 相當。
+            """)
         row.finish()
-        view.appendQuestion("打 79 折是多少？")
-        view.beginAnswer().fail("Apple 模型忙碌中，請稍後再試", canRetry: true)
         chat = view
     }
     let panel = PreviewPanel(image: image, chat: chat)

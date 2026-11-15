@@ -79,7 +79,10 @@ final class PreviewPanel: NSPanel {
         buttons.distribution = .fillEqually
         buttons.spacing = 8
 
-        for v in [close, imageView, statusPill, buttons] + [chat].compactMap({ $0 }) as [NSView] {
+        let separator = NSBox()
+        separator.boxType = .separator
+
+        for v in [close, imageView, statusPill, buttons] + (chat != nil ? [separator, chat!] : []) as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             background.addSubview(v)
         }
@@ -113,7 +116,11 @@ final class PreviewPanel: NSPanel {
         ])
         if let chat {
             NSLayoutConstraint.activate([
-                chat.topAnchor.constraint(equalTo: buttons.bottomAnchor, constant: 12),
+                separator.topAnchor.constraint(equalTo: buttons.bottomAnchor, constant: 10),
+                separator.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: 12),
+                separator.trailingAnchor.constraint(equalTo: background.trailingAnchor, constant: -12),
+
+                chat.topAnchor.constraint(equalTo: separator.bottomAnchor, constant: 8),
                 chat.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: 12),
                 chat.bottomAnchor.constraint(equalTo: background.bottomAnchor, constant: -12),
             ])

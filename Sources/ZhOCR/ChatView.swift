@@ -1,5 +1,89 @@
 import AppKit
+import QuartzCore
 import OCRCore
+
+/// 對齊《UI 動畫與微互動選型指南（transitions.dev）》的 Motion Tokens
+enum MotionTokens {
+    /// 150ms Quick：狀態還原／關閉（遵守「開關不對稱原則」：還原比開啟快）
+    static let quick: CFTimeInterval = 0.15
+    /// 250ms Fast：圖示切換（Icon swap）、完成打勾（Success check）
+    static let fast: CFTimeInterval = 0.25
+
+    /// cubic-bezier(0.22, 1, 0.36, 1) Smooth ease out
+    static var smoothEaseOut: CAMediaTimingFunction {
+        CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
+    }
+    /// ease-in-out：圖示切換還原
+    static var easeInOut: CAMediaTimingFunction {
+        CAMediaTimingFunction(name: .easeInEaseOut)
+    }
+    /// cubic-bezier(0.34, 1.36, 0.64, 1) Bouncy overshoot：成功打勾、點擊彈出回饋
+    static var bouncyOvershoot: CAMediaTimingFunction {
+        CAMediaTimingFunction(controlPoints: 0.34, 1.36, 0.64, 1)
+    }
+
+    /// 無障礙檢查：對應 @media (prefers-reduced-motion: reduce)
+    static var reduceMotion: Bool {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    /// 繞視圖中心點的縮放矩陣（不改動 anchorPoint，避免干擾 AppKit 版面定位）
+    static func centerScale(_ bounds: NSRect, scale: CGFloat) -> CATransform3D {
+        let cx = bounds.midX
+        let cy = bounds.midY
+        var t = CATransform3DIdentity
+        t = CATransform3DTranslate(t, cx, cy, 0)
+        t = CATransform3DScale(t, scale, scale, 1)
+        t = CATransform3DTranslate(t, -cx, -cy, 0)
+        return t
+    }
+
+    /// Icon swap 動畫：pop = true 用於點擊觸發（250ms + Bouncy overshoot），pop = false 用於狀態還原（150ms + Ease in out）
+    static func animateIconSwap(on view: NSView, pop: Bool) {
+        guard !reduceMotion else { return }
+        view.wantsLayer = true
+        guard let layer = view.layer else { return }
+        layer.removeAnimation(forKey: "iconSwap")
+
+        let duration = pop ? fast : quick
+        let timing = pop ? bouncyOvershoot : easeInOut
+        let startScale: CGFloat = pop ? 0.74 : 0.90
+
+        let scaleAnim = CABasicAnimation(keyPath: "transform")
+        scaleAnim.fromValue = NSValue(caTransform3D: centerScale(view.bounds, scale: startScale))
+        scaleAnim.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+
+        let fadeAnim = CABasicAnimation(keyPath: "opacity")
+        fadeAnim.fromValue = pop ? 0.35 : 0.55
+        fadeAnim.toValue = 1.0
+
+        let group = CAAnimationGroup()
+        group.animations = [scaleAnim, fadeAnim]
+        group.duration = duration
+        group.timingFunction = timing
+        layer.add(group, forKey: "iconSwap")
+    }
+
+    /// 翻譯進行中的微光脈動（Linear 呼吸循環），無障礙模式下不閃爍
+    static func startPulse(on view: NSView) {
+        guard !reduceMotion else { return }
+        view.wantsLayer = true
+        guard let layer = view.layer else { return }
+        let pulse = CABasicAnimation(keyPath: "opacity")
+        pulse.fromValue = 1.0
+        pulse.toValue = 0.45
+        pulse.duration = 0.6
+        pulse.autoreverses = true
+        pulse.repeatCount = .infinity
+        pulse.timingFunction = CAMediaTimingFunction(name: .linear)
+        layer.add(pulse, forKey: "busyPulse")
+    }
+
+    static func stopPulse(on view: NSView) {
+        view.layer?.removeAnimation(forKey: "busyPulse")
+        view.layer?.opacity = 1.0
+    }
+}
 
 /// 預覽視窗下方的對話框：上面是模型名稱和「翻成繁中」，中間是對話紀錄，下面是輸入框。
 /// 只負責畫面；送出後誰去問模型由 ChatController 決定
@@ -17,9 +101,21 @@ final class ChatView: NSView {
     private let history = NSStackView()
     private let historyScroll = NSScrollView()
     private var historyHeight: NSLayoutConstraint!
+    private var inputHeight: NSLayoutConstraint!
     private let input = ChatTextView()
     private let translateButton: NSButton
+    private var isTranslating = false
     private(set) var busy = false
+
+    private static var translateSymbol: NSImage {
+        NSImage(systemSymbolName: "translate", accessibilityDescription: translateLabel)
+            ?? NSImage(systemSymbolName: "character.bubble", accessibilityDescription: translateLabel)!
+    }
+
+    private static var translatingSymbol: NSImage {
+        NSImage(systemSymbolName: "ellipsis.bubble", accessibilityDescription: "翻譯中")
+            ?? translateSymbol
+    }
 
     init(width: CGFloat, modelName: String, isLocal: Bool, placeholder: String) {
         contentWidth = width
@@ -35,13 +131,13 @@ final class ChatView: NSView {
         let badge = Self.badge(isLocal ? "本機" : "雲端", color: isLocal ? .systemGreen : .systemOrange)
         badge.toolTip = isLocal ? "截圖不會離開這台 Mac" : "截圖會送到網路上的模型"
 
+        translateButton.title = ""
+        translateButton.image = Self.translateSymbol
+        translateButton.imagePosition = .imageOnly
         translateButton.target = self
         translateButton.action = #selector(translate)
         translateButton.bezelStyle = .recessed
         translateButton.controlSize = .small
-        translateButton.font = .systemFont(ofSize: 11)
-        translateButton.image = NSImage(systemSymbolName: "character.bubble", accessibilityDescription: nil)
-        translateButton.imagePosition = .imageLeading
         translateButton.refusesFirstResponder = true
         translateButton.toolTip = "把截圖裡的文字翻成繁體中文"
 
@@ -67,6 +163,7 @@ final class ChatView: NSView {
         input.placeholder = placeholder
         input.onSubmit = { [weak self] in self?.submit() }
         input.onEscape = { [weak self] in self?.onEscape?() }
+        input.onTextChange = { [weak self] in self?.updateInputHeight() }
         let inputScroll = NSScrollView()
         inputScroll.documentView = input
         inputScroll.hasVerticalScroller = true
@@ -99,6 +196,7 @@ final class ChatView: NSView {
             addSubview(v)
         }
         historyHeight = historyScroll.heightAnchor.constraint(equalToConstant: 0)
+        inputHeight = inputBox.heightAnchor.constraint(equalToConstant: 30)
         NSLayoutConstraint.activate([
             widthAnchor.constraint(equalToConstant: width),
             header.topAnchor.constraint(equalTo: topAnchor),
@@ -122,7 +220,7 @@ final class ChatView: NSView {
             inputBox.topAnchor.constraint(equalTo: historyScroll.bottomAnchor, constant: 8),
             inputBox.leadingAnchor.constraint(equalTo: leadingAnchor),
             inputBox.trailingAnchor.constraint(equalTo: trailingAnchor),
-            inputBox.heightAnchor.constraint(equalToConstant: 46),
+            inputHeight,
             inputBox.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
     }
@@ -134,26 +232,59 @@ final class ChatView: NSView {
 
     func setBusy(_ busy: Bool) {
         self.busy = busy
-        translateButton.isEnabled = !busy
+        if busy {
+            if isTranslating {
+                // 翻譯進行中：維持亮起與呼吸脈動回饋，不讓 isEnabled = false 把圖示洗成死灰
+                translateButton.image = Self.translatingSymbol
+                translateButton.contentTintColor = .controlAccentColor
+                MotionTokens.startPulse(on: translateButton)
+            } else {
+                translateButton.isEnabled = false
+            }
+        } else {
+            translateButton.isEnabled = true
+            if isTranslating {
+                isTranslating = false
+                MotionTokens.stopPulse(on: translateButton)
+                translateButton.image = Self.translateSymbol
+                translateButton.contentTintColor = nil
+                MotionTokens.animateIconSwap(on: translateButton, pop: false)
+            }
+        }
     }
 
     // MARK: - 對話紀錄
 
     func appendQuestion(_ text: String) {
-        let label = Self.wrapping(text, width: contentWidth - 16, size: 12, color: .labelColor)
-        let bubble = NSView()
-        bubble.wantsLayer = true
-        bubble.layer?.backgroundColor = NSColor.quaternaryLabelColor.withAlphaComponent(0.12).cgColor
-        bubble.layer?.cornerRadius = 7
+        let font = NSFont.systemFont(ofSize: 12)
+        let maxTextWidth = contentWidth - 48
+        let measuredWidth = ceil((text as NSString).size(withAttributes: [.font: font]).width)
+        let label = Self.wrapping(text, width: min(measuredWidth + 2, maxTextWidth), size: 12, color: .labelColor)
+
+        let bubble = NSBox()
+        bubble.boxType = .custom
+        bubble.cornerRadius = 10
+        bubble.borderWidth = 0
+        bubble.fillColor = .quaternaryLabelColor
+        bubble.contentViewMargins = .zero
         bubble.addSubview(label)
         label.translatesAutoresizingMaskIntoConstraints = false
+
+        let row = NSView()
+        row.addSubview(bubble)
+        bubble.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: 8),
-            label.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: -8),
+            label.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: 10),
+            label.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: -10),
             label.topAnchor.constraint(equalTo: bubble.topAnchor, constant: 5),
             label.bottomAnchor.constraint(equalTo: bubble.bottomAnchor, constant: -5),
+
+            bubble.trailingAnchor.constraint(equalTo: row.trailingAnchor),
+            bubble.leadingAnchor.constraint(greaterThanOrEqualTo: row.leadingAnchor, constant: 28),
+            bubble.topAnchor.constraint(equalTo: row.topAnchor),
+            bubble.bottomAnchor.constraint(equalTo: row.bottomAnchor),
         ])
-        append(bubble)
+        append(row)
     }
 
     /// 開始一則回答，回傳的 row 之後用來更新文字或顯示錯誤
@@ -202,11 +333,33 @@ final class ChatView: NSView {
         guard !busy, !text.isEmpty else { return }
         input.string = ""
         input.needsDisplay = true
+        updateInputHeight()
         onSend?(text, text)
+    }
+
+    private func updateInputHeight() {
+        guard !input.string.isEmpty,
+              let layoutManager = input.layoutManager,
+              let container = input.textContainer else {
+            if abs(inputHeight.constant - 30) > 0.5 {
+                inputHeight.constant = 30
+                onResize?()
+            }
+            return
+        }
+        layoutManager.ensureLayout(for: container)
+        let used = layoutManager.usedRect(for: container).height
+        let target = min(max(ceil(used + input.textContainerInset.height * 2 + 2), 30), 82)
+        if abs(inputHeight.constant - target) > 0.5 {
+            inputHeight.constant = target
+            onResize?()
+        }
     }
 
     @objc private func translate() {
         guard !busy else { return }
+        isTranslating = true
+        MotionTokens.animateIconSwap(on: translateButton, pop: true)
         onSend?(ChatPrompt.translate, Self.translateLabel)
     }
 
@@ -242,19 +395,42 @@ final class ChatView: NSView {
     }
 }
 
-/// 一則 AI 回答：文字＋右上角「複製」；失敗時改成紅字＋「重試」
+/// 一則 AI 回答：文字吃滿整行寬度（支援輕量 Markdown 粗體與圓點清單）。
+/// 短單行回答的「複製」直接接在句尾不換行；多行回答則放在右下角；失敗時改成紅字＋「重試」
 final class AnswerRow: NSView {
     var onCopy: ((String) -> Void)?
     var onRetry: (() -> Void)?
     var onChange: (() -> Void)?
 
+    private let rowWidth: CGFloat
     private let label: NSTextField
     private let copyButton: NSButton
     private let retryButton: NSButton
+    private var copyResetWork: DispatchWorkItem?
     private(set) var text = ""
 
+    private static var copySymbol: NSImage {
+        NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "複製回答")!
+    }
+
+    private static var checkSymbol: NSImage {
+        let config = NSImage.SymbolConfiguration(pointSize: 12, weight: .bold)
+        return NSImage(systemSymbolName: "checkmark", accessibilityDescription: "已複製")?
+            .withSymbolConfiguration(config) ?? copySymbol
+    }
+
+    private var labelFullTrailing: NSLayoutConstraint!
+    private var copyInlineLeading: NSLayoutConstraint!
+    private var copyInlineCenterY: NSLayoutConstraint!
+    private var copyBelowTop: NSLayoutConstraint!
+    private var copyBelowTrailing: NSLayoutConstraint!
+    private var bottomToLabel: NSLayoutConstraint!
+    private var bottomToCopy: NSLayoutConstraint!
+    private var bottomToRetry: NSLayoutConstraint!
+
     init(width: CGFloat) {
-        label = ChatView.wrapping("…", width: width - 26, size: 13, color: .secondaryLabelColor)
+        rowWidth = width
+        label = ChatView.wrapping("…", width: width, size: 13, color: .secondaryLabelColor)
         copyButton = NSButton(image: NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "複製回答")!,
                               target: nil, action: nil)
         retryButton = NSButton(title: "重試", target: nil, action: nil)
@@ -279,50 +455,124 @@ final class AnswerRow: NSView {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
+        labelFullTrailing = label.trailingAnchor.constraint(equalTo: trailingAnchor)
+        copyInlineLeading = copyButton.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 6)
+        copyInlineCenterY = copyButton.centerYAnchor.constraint(equalTo: label.centerYAnchor)
+        copyBelowTop = copyButton.topAnchor.constraint(equalTo: label.bottomAnchor, constant: 2)
+        copyBelowTrailing = copyButton.trailingAnchor.constraint(equalTo: trailingAnchor)
+
+        bottomToLabel = label.bottomAnchor.constraint(equalTo: bottomAnchor)
+        bottomToCopy = copyButton.bottomAnchor.constraint(equalTo: bottomAnchor)
+        bottomToRetry = retryButton.bottomAnchor.constraint(equalTo: bottomAnchor)
+
         NSLayoutConstraint.activate([
             label.topAnchor.constraint(equalTo: topAnchor),
             label.leadingAnchor.constraint(equalTo: leadingAnchor),
-            label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -26),
-            copyButton.topAnchor.constraint(equalTo: topAnchor),
-            copyButton.trailingAnchor.constraint(equalTo: trailingAnchor),
+            labelFullTrailing,
             copyButton.widthAnchor.constraint(equalToConstant: 18),
             copyButton.heightAnchor.constraint(equalToConstant: 18),
             retryButton.topAnchor.constraint(equalTo: label.bottomAnchor, constant: 4),
             retryButton.leadingAnchor.constraint(equalTo: leadingAnchor),
+            bottomToLabel,
         ])
-        // 有「重試」時底部接在按鈕下面，沒有時接在文字下面
-        bottomToLabel = label.bottomAnchor.constraint(equalTo: bottomAnchor)
-        bottomToRetry = retryButton.bottomAnchor.constraint(equalTo: bottomAnchor)
-        bottomToLabel.isActive = true
     }
-
-    private var bottomToLabel: NSLayoutConstraint!
-    private var bottomToRetry: NSLayoutConstraint!
 
     required init?(coder: NSCoder) { fatalError() }
 
     func update(_ text: String) {
         self.text = text
-        label.textColor = .labelColor
-        label.stringValue = text.isEmpty ? "…" : text
+        label.preferredMaxLayoutWidth = rowWidth
+        labelFullTrailing.isActive = true
+        if text.isEmpty {
+            label.textColor = .secondaryLabelColor
+            label.stringValue = "…"
+        } else {
+            label.attributedStringValue = Self.formatMarkdown(text)
+        }
         onChange?()
     }
 
     func finish() {
-        copyButton.isHidden = text.isEmpty
+        let hasText = !text.isEmpty
+        copyButton.isHidden = !hasText
+        bottomToRetry.isActive = false
+        guard hasText else {
+            bottomToCopy.isActive = false
+            bottomToLabel.isActive = true
+            onChange?()
+            return
+        }
+        let singleLineWidth = ceil(label.attributedStringValue.size().width)
+        let isShortSingleLine = !text.contains("\n") && singleLineWidth <= rowWidth - 26
+        if isShortSingleLine {
+            label.preferredMaxLayoutWidth = singleLineWidth + 2
+            labelFullTrailing.isActive = false
+            copyBelowTop.isActive = false
+            copyBelowTrailing.isActive = false
+            copyInlineLeading.isActive = true
+            copyInlineCenterY.isActive = true
+            bottomToCopy.isActive = false
+            bottomToLabel.isActive = true
+        } else {
+            label.preferredMaxLayoutWidth = rowWidth
+            labelFullTrailing.isActive = true
+            copyInlineLeading.isActive = false
+            copyInlineCenterY.isActive = false
+            copyBelowTop.isActive = true
+            copyBelowTrailing.isActive = true
+            bottomToLabel.isActive = false
+            bottomToCopy.isActive = true
+        }
+        onChange?()
     }
 
     func fail(_ message: String, canRetry: Bool) {
+        label.preferredMaxLayoutWidth = rowWidth
+        labelFullTrailing.isActive = true
         label.textColor = .systemRed
         label.stringValue = message
         copyButton.isHidden = true
         retryButton.isHidden = !canRetry
+        copyInlineLeading.isActive = false
+        copyInlineCenterY.isActive = false
+        copyBelowTop.isActive = false
+        copyBelowTrailing.isActive = false
+        bottomToCopy.isActive = false
         bottomToLabel.isActive = !canRetry
         bottomToRetry.isActive = canRetry
         onChange?()
     }
 
-    @objc private func copy(_ sender: Any?) { onCopy?(text) }
+    private static func formatMarkdown(_ raw: String) -> NSAttributedString {
+        let regular = NSFont.systemFont(ofSize: 13)
+        let bold = NSFont.systemFont(ofSize: 13, weight: .semibold)
+        let result = NSMutableAttributedString()
+        for span in ChatMarkdown.parse(raw) {
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: span.isBold ? bold : regular,
+                .foregroundColor: NSColor.labelColor,
+            ]
+            result.append(NSAttributedString(string: span.text, attributes: attrs))
+        }
+        return result
+    }
+
+    @objc private func copy(_ sender: Any?) {
+        onCopy?(text)
+        copyResetWork?.cancel()
+        copyButton.image = Self.checkSymbol
+        copyButton.contentTintColor = .systemGreen
+        MotionTokens.animateIconSwap(on: copyButton, pop: true)
+
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.copyButton.image = Self.copySymbol
+            self.copyButton.contentTintColor = .secondaryLabelColor
+            MotionTokens.animateIconSwap(on: self.copyButton, pop: false)
+        }
+        copyResetWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4, execute: work)
+    }
     @objc private func retry() { onRetry?() }
 }
 
@@ -336,6 +586,7 @@ private final class FlippedView: NSView {
 final class ChatTextView: NSTextView {
     var onSubmit: (() -> Void)?
     var onEscape: (() -> Void)?
+    var onTextChange: (() -> Void)?
     var placeholder = ""
 
     override func keyDown(with event: NSEvent) {
@@ -356,6 +607,7 @@ final class ChatTextView: NSTextView {
     override func didChangeText() {
         super.didChangeText()
         needsDisplay = true
+        onTextChange?()
     }
 
     override func draw(_ dirtyRect: NSRect) {

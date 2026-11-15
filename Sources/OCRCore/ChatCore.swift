@@ -144,3 +144,94 @@ public enum OpenAIChat {
             || m.contains("maximum context") || m.contains("too many tokens")
     }
 }
+
+// MARK: - 輕量 Markdown 整理
+
+public enum ChatMarkdown {
+    public struct Span: Equatable, Sendable {
+        public var text: String
+        public var isBold: Bool
+        public init(_ text: String, bold: Bool = false) {
+            self.text = text
+            self.isBold = bold
+        }
+    }
+
+    /// 把模型常吐的 Markdown（行首 `* `／`- `／`### `、行內 `**粗體**`）拆成乾淨的文字與粗體區段，
+    /// 避免畫面上直接露出滿篇星號
+    public static func parse(_ raw: String) -> [Span] {
+        let lines = raw.components(separatedBy: "\n")
+        var out: [Span] = []
+        for (idx, line) in lines.enumerated() {
+            if idx > 0 { append(Span("\n"), to: &out) }
+            let (normalized, wholeLineBold) = normalizeLinePrefix(line)
+            for var span in parseInlineBold(normalized) {
+                if wholeLineBold { span.isBold = true }
+                append(span, to: &out)
+            }
+        }
+        return out
+    }
+
+    /// 行首 `*   `、`- ` 換成 `• `；`# ` 標題拿掉井號並整行加粗
+    private static func normalizeLinePrefix(_ line: String) -> (String, Bool) {
+        let trimmed = line.drop(while: { $0 == " " || $0 == "\t" })
+        let indent = String(line.prefix(line.count - trimmed.count))
+
+        // 標題：# ～ ###### 後面接空白
+        var hashes = 0
+        var rest = trimmed
+        while rest.first == "#" {
+            hashes += 1
+            rest.removeFirst()
+        }
+        if (1...6).contains(hashes), rest.first == " " {
+            let title = rest.drop(while: { $0 == " " })
+            return (indent + String(title), true)
+        }
+
+        // 無序清單：* 或 - 後面接至少一個空白（不碰 **粗體** 開頭的行）
+        if let first = trimmed.first, (first == "*" || first == "-") {
+            let afterBullet = trimmed.dropFirst()
+            if afterBullet.first == " " || afterBullet.first == "\t" {
+                let body = afterBullet.drop(while: { $0 == " " || $0 == "\t" })
+                return (indent + "• " + String(body), false)
+            }
+        }
+
+        return (line, false)
+    }
+
+    /// 解析行內的 `**粗體**`（未閉合的 `**` 保留原樣，串流到一半時才不會閃爍吃字）
+    private static func parseInlineBold(_ line: String) -> [Span] {
+        var spans: [Span] = []
+        var remaining = line[...]
+        while let open = remaining.range(of: "**") {
+            let before = String(remaining[..<open.lowerBound])
+            if !before.isEmpty { spans.append(Span(before, bold: false)) }
+            let afterOpen = remaining[open.upperBound...]
+            if let close = afterOpen.range(of: "**"), close.lowerBound > afterOpen.startIndex {
+                let boldText = String(afterOpen[..<close.lowerBound])
+                spans.append(Span(boldText, bold: true))
+                remaining = afterOpen[close.upperBound...]
+            } else {
+                // 還沒閉合（例如串流輸出中），連同 ** 原樣留著
+                spans.append(Span(String(remaining[open.lowerBound...]), bold: false))
+                return spans
+            }
+        }
+        if !remaining.isEmpty {
+            spans.append(Span(String(remaining), bold: false))
+        }
+        return spans
+    }
+
+    private static func append(_ span: Span, to out: inout [Span]) {
+        guard !span.text.isEmpty else { return }
+        if let last = out.last, last.isBold == span.isBold {
+            out[out.count - 1].text += span.text
+        } else {
+            out.append(span)
+        }
+    }
+}
