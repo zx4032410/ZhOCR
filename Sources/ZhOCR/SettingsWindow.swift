@@ -11,10 +11,12 @@ final class SettingsWindowController: NSWindowController {
     private init() {
         // 視窗標題跟著右邊頁面名稱走，由 SettingsView 裡的 WindowTitle 設定
         let window = SettingsWindow(contentViewController: NSHostingController(rootView: SettingsView(model: SettingsModel())))
-        // 側欄延伸到標題列下方（紅綠燈落在側欄裡），右邊頁面標題放在工具列，跟系統設定一樣
+        // 側欄延伸到標題列下方（紅綠燈落在側欄裡），標題列透明無底色、無水平分隔線，與內容區無縫銜接
         window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
         window.toolbar = NSToolbar()
         window.toolbarStyle = .unified
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
         window.isReleasedWhenClosed = false
         super.init(window: window)
     }
@@ -218,24 +220,41 @@ struct SettingsView: View {
                         Text("新增同名捷徑，加入「使用 Cloud 模型」動作，提示欄只放「捷徑輸入」變數，其他留給截字填")
                     }
                 case .openAICompatible:
-                    TextField(text: $chatBaseURL, prompt: Text("https://api.openai.com/v1")) {
-                        Text("網址")
-                        Text("填到 /v1 為止，例如 Ollama 是 http://localhost:11434/v1")
+                    VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("網址")
+                            Text(verbatim: "填到 /v1 為止，例如 Ollama 是 http://localhost:11434/v1")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        TextField("", text: $chatBaseURL, prompt: Text(verbatim: "https://api.openai.com/v1"))
+                            .labelsHidden()
+                            .textFieldStyle(.roundedBorder)
+                            .frame(maxWidth: .infinity)
                     }
-                    TextField("模型", text: $chatModel, prompt: Text("gpt-4o-mini、gemini-2.5-flash…"))
-                    LabeledContent("API Key") {
+                    LabeledContent("模型") {
+                        TextField("", text: $chatModel, prompt: Text("gpt-4o-mini、gemini-2.5-flash…"))
+                            .labelsHidden()
+                            .textFieldStyle(.roundedBorder)
+                            .multilineTextAlignment(.leading)
+                            .frame(width: 240)
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("API Key")
                         HStack(spacing: 6) {
                             Group {
                                 if model.showAPIKey {
-                                    TextField("API Key", text: $model.apiKey, prompt: Text("本機模型可留空"))
+                                    TextField("", text: $model.apiKey, prompt: Text("本機模型可留空"))
                                 } else {
-                                    SecureField("API Key", text: $model.apiKey, prompt: Text("本機模型可留空"))
+                                    SecureField("", text: $model.apiKey, prompt: Text("本機模型可留空"))
                                 }
                             }
                             .labelsHidden()
+                            .textFieldStyle(.roundedBorder)
+                            .frame(maxWidth: .infinity)
                             Button { model.showAPIKey.toggle() } label: {
                                 Image(systemName: model.showAPIKey ? "eye.slash" : "eye")
-                                    .frame(width: 18)
+                                    .frame(width: 20, height: 20)
                             }
                             .buttonStyle(.borderless)
                             .help(model.showAPIKey ? "隱藏 API Key" : "顯示 API Key")
@@ -341,34 +360,110 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         }
     }
 
-    var symbol: String {
+    /// 側欄圖示底色漸層（由上而下），調低飽和度讓深色／淺色側欄都柔和耐看
+    var gradientColors: [Color] {
         switch self {
-        case .capture: return "camera.viewfinder"
-        case .ocr: return "text.viewfinder"
-        case .chat: return "bubble.left.and.text.bubble.right.fill"
-        case .general: return "gearshape.fill"
-        }
-    }
-
-    var color: Color {
-        switch self {
-        case .capture: return .blue
-        case .ocr: return .indigo
-        case .chat: return .purple
-        case .general: return .gray
+        case .capture: return [Color(red: 0.25, green: 0.56, blue: 0.96), Color(red: 0.16, green: 0.42, blue: 0.88)]
+        case .ocr:     return [Color(red: 0.42, green: 0.44, blue: 0.95), Color(red: 0.31, green: 0.31, blue: 0.85)]
+        case .chat:    return [Color(red: 0.64, green: 0.38, blue: 0.95), Color(red: 0.49, green: 0.25, blue: 0.86)]
+        case .general: return [Color(red: 0.44, green: 0.49, blue: 0.56), Color(red: 0.32, green: 0.36, blue: 0.43)]
         }
     }
 }
 
-/// 側欄圖示：彩色圓角方塊配白色符號，跟系統設定同一種樣子
+/// 側欄圖示：柔和彩色圓角方塊配白色 Lucide 線性圖示，四周留足呼吸空間
 private struct PaneIcon: View {
     let pane: SettingsPane
     var body: some View {
-        Image(systemName: pane.symbol)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: 20, height: 20)
-            .background(pane.color.gradient, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        LucidePaneShape(pane: pane)
+            .stroke(.white.opacity(0.95), style: StrokeStyle(lineWidth: 1.45, lineCap: .round, lineJoin: .round))
+            .frame(width: 13, height: 13)
+            .frame(width: 22, height: 22)
+            .background(
+                LinearGradient(colors: pane.gradientColors, startPoint: .top, endPoint: .bottom),
+                in: shape
+            )
+            .overlay(shape.strokeBorder(.white.opacity(0.16), lineWidth: 0.5))
+    }
+}
+
+/// Lucide Icons（https://lucide.dev，ISC License）24×24 向量路徑
+/// 對應：camera（截圖）、scan-text（文字辨識）、sparkles（AI 對話）、sliders-horizontal（一般）
+private struct LucidePaneShape: Shape {
+    let pane: SettingsPane
+
+    func path(in rect: CGRect) -> Path {
+        let s = min(rect.width, rect.height) / 24
+        let ox = rect.minX + (rect.width - 24 * s) / 2
+        let oy = rect.minY + (rect.height - 24 * s) / 2
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: ox + x * s, y: oy + y * s) }
+
+        var p = Path()
+        switch pane {
+        case .capture:
+            // Lucide: camera
+            p.move(to: pt(10, 4))
+            p.addLine(to: pt(14, 4))
+            p.addLine(to: pt(16.2, 7))
+            p.addArc(tangent1End: pt(22, 7), tangent2End: pt(22, 20), radius: 2 * s)
+            p.addArc(tangent1End: pt(22, 20), tangent2End: pt(2, 20), radius: 2 * s)
+            p.addArc(tangent1End: pt(2, 20), tangent2End: pt(2, 7), radius: 2 * s)
+            p.addArc(tangent1End: pt(2, 7), tangent2End: pt(7.8, 7), radius: 2 * s)
+            p.addLine(to: pt(7.8, 7))
+            p.closeSubpath()
+            p.addEllipse(in: CGRect(x: ox + 9 * s, y: oy + 10 * s, width: 6 * s, height: 6 * s))
+
+        case .ocr:
+            // Lucide: scan-text
+            p.move(to: pt(3, 7))
+            p.addArc(tangent1End: pt(3, 3), tangent2End: pt(7, 3), radius: 2 * s)
+            p.addLine(to: pt(7, 3))
+
+            p.move(to: pt(17, 3))
+            p.addArc(tangent1End: pt(21, 3), tangent2End: pt(21, 7), radius: 2 * s)
+            p.addLine(to: pt(21, 7))
+
+            p.move(to: pt(21, 17))
+            p.addArc(tangent1End: pt(21, 21), tangent2End: pt(17, 21), radius: 2 * s)
+            p.addLine(to: pt(17, 21))
+
+            p.move(to: pt(7, 21))
+            p.addArc(tangent1End: pt(3, 21), tangent2End: pt(3, 17), radius: 2 * s)
+            p.addLine(to: pt(3, 17))
+
+            p.move(to: pt(7, 8)); p.addLine(to: pt(15, 8))
+            p.move(to: pt(7, 12)); p.addLine(to: pt(17, 12))
+            p.move(to: pt(7, 16)); p.addLine(to: pt(13, 16))
+
+        case .chat:
+            // Lucide: sparkles
+            p.move(to: pt(12, 2.5))
+            p.addQuadCurve(to: pt(21.5, 12), control: pt(13.8, 10.2))
+            p.addQuadCurve(to: pt(12, 21.5), control: pt(13.8, 13.8))
+            p.addQuadCurve(to: pt(2.5, 12), control: pt(10.2, 13.8))
+            p.addQuadCurve(to: pt(12, 2.5), control: pt(10.2, 10.2))
+            p.closeSubpath()
+
+            p.move(to: pt(20, 2)); p.addLine(to: pt(20, 6))
+            p.move(to: pt(18, 4)); p.addLine(to: pt(22, 4))
+            p.addEllipse(in: CGRect(x: ox + 2.5 * s, y: oy + 18.5 * s, width: 3 * s, height: 3 * s))
+
+        case .general:
+            // Lucide: sliders-horizontal
+            p.move(to: pt(3, 5)); p.addLine(to: pt(10, 5))
+            p.move(to: pt(14, 3)); p.addLine(to: pt(14, 7))
+            p.move(to: pt(14, 5)); p.addLine(to: pt(21, 5))
+
+            p.move(to: pt(3, 12)); p.addLine(to: pt(8, 12))
+            p.move(to: pt(8, 10)); p.addLine(to: pt(8, 14))
+            p.move(to: pt(12, 12)); p.addLine(to: pt(21, 12))
+
+            p.move(to: pt(3, 19)); p.addLine(to: pt(12, 19))
+            p.move(to: pt(16, 17)); p.addLine(to: pt(16, 21))
+            p.move(to: pt(16, 19)); p.addLine(to: pt(21, 19))
+        }
+        return p
     }
 }
 
