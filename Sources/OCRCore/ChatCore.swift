@@ -83,7 +83,8 @@ public enum OpenAIChat {
 
     /// 請求內容。imagePNG 有值時，圖片跟第一則問題放在同一則訊息裡
     public static func requestBody(model: String, history: [ChatMessage], ocrText: String?,
-                                   imagePNG: Data?, stream: Bool = true) throws -> Data {
+                                   imagePNG: Data?, stream: Bool = true,
+                                   reasoningEffort: String? = nil) throws -> Data {
         var messages: [[String: Any]] = [["role": "system", "content": ChatPrompt.instructions]]
         let modelMessages = ChatPrompt.modelMessages(history, ocrText: ocrText)
         let firstUser = modelMessages.firstIndex { $0.role == .user }
@@ -99,6 +100,9 @@ public enum OpenAIChat {
         }
         var body: [String: Any] = ["messages": messages, "stream": stream]
         if !model.isEmpty { body["model"] = model }
+        // 推理模型（Gemini 3 以後、o 系列）預設會先想很久；low 可大幅縮短等待。
+        // 非推理模型可能不認這個欄位，所以預設不送
+        if let effort = reasoningEffort, !effort.isEmpty { body["reasoning_effort"] = effort }
         return try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
     }
 

@@ -73,6 +73,16 @@ import Testing
         #expect(messages[1]["content"] is String)
     }
 
+    @Test func 思考等級只在指定時才送() throws {
+        let plain = try OpenAIChat.requestBody(model: "m", history: [ChatMessage(.user, "Q")], ocrText: nil, imagePNG: nil)
+        let plainJSON = try #require(try JSONSerialization.jsonObject(with: plain) as? [String: Any])
+        #expect(plainJSON["reasoning_effort"] == nil)
+        let low = try OpenAIChat.requestBody(model: "m", history: [ChatMessage(.user, "Q")], ocrText: nil,
+                                             imagePNG: nil, reasoningEffort: "low")
+        let lowJSON = try #require(try JSONSerialization.jsonObject(with: low) as? [String: Any])
+        #expect(lowJSON["reasoning_effort"] as? String == "low")
+    }
+
     @Test func 解析串流() {
         #expect(OpenAIChat.parseStreamLine(#"data: {"choices":[{"delta":{"content":"你好"}}]}"#) == .delta("你好"))
         #expect(OpenAIChat.parseStreamLine(#"data:{"choices":[{"delta":{"role":"assistant"}}]}"#) == nil)

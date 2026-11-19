@@ -52,6 +52,8 @@ enum ChatSettings {
     static var baseURL: String { UserDefaults.standard.string(forKey: "chatBaseURL") ?? "" }
     static var model: String { UserDefaults.standard.string(forKey: "chatModel") ?? "" }
     static var sendsImage: Bool { UserDefaults.standard.object(forKey: "chatSendsImage") as? Bool ?? true }
+    /// 思考等級：空字串 = 不指定（用模型預設）
+    static var reasoningEffort: String { UserDefaults.standard.string(forKey: "chatReasoning") ?? "" }
     static let apiKeyAccount = "openai-compatible-api-key"
 
     /// 設定視窗「測試連線」送的內容：一張 64×64 的白圖（順便測模型收不收圖）加一句話
@@ -79,7 +81,8 @@ enum ChatSettings {
         case .appleShortcut: return ShortcutBackend(name: shortcutName)
         case .openAICompatible:
             return OpenAICompatibleBackend(base: baseURL, model: model, sendsImage: sendsImage,
-                                           apiKey: Keychain.read(apiKeyAccount) ?? "")
+                                           apiKey: Keychain.read(apiKeyAccount) ?? "",
+                                           reasoningEffort: reasoningEffort)
         }
     }
 }
@@ -266,9 +269,11 @@ final class OpenAICompatibleBackend: ChatBackend {
     let base: String
     let model: String
     let apiKey: String
+    let reasoningEffort: String
     private var sendsImage: Bool
 
-    init(base: String, model: String, sendsImage: Bool, apiKey: String) {
+    init(base: String, model: String, sendsImage: Bool, apiKey: String, reasoningEffort: String = "") {
+        self.reasoningEffort = reasoningEffort
         self.base = base
         self.model = model
         self.sendsImage = sendsImage
@@ -333,7 +338,8 @@ final class OpenAICompatibleBackend: ChatBackend {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if !apiKey.isEmpty { request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization") }
         request.httpBody = try OpenAIChat.requestBody(model: model, history: input.history, ocrText: input.ocrText,
-                                                      imagePNG: withImage ? input.png : nil)
+                                                      imagePNG: withImage ? input.png : nil,
+                                                      reasoningEffort: reasoningEffort)
 
         let (bytes, response) = try await URLSession.shared.bytes(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0

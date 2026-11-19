@@ -10,7 +10,7 @@ final class SettingsWindowController: NSWindowController {
 
     private init() {
         // 視窗標題跟著右邊頁面名稱走，由 SettingsView 裡的 WindowTitle 設定
-        let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: SettingsModel())))
+        let window = SettingsWindow(contentViewController: NSHostingController(rootView: SettingsView(model: SettingsModel())))
         // 側欄延伸到標題列下方（紅綠燈落在側欄裡），右邊頁面標題放在工具列，跟系統設定一樣
         window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
         window.toolbar = NSToolbar()
@@ -30,6 +30,24 @@ final class SettingsWindowController: NSWindowController {
     }
 }
 
+/// 選單列 App 沒有「編輯」選單，⌘V／⌘C／⌘X／⌘A／⌘Z 不會自己送到輸入框，要在視窗層接手
+final class SettingsWindow: NSWindow {
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+              firstResponder is NSText else { return super.performKeyEquivalent(with: event) }
+        let action: Selector
+        switch event.charactersIgnoringModifiers {
+        case "v": action = #selector(NSText.paste(_:))
+        case "c": action = #selector(NSText.copy(_:))
+        case "x": action = #selector(NSText.cut(_:))
+        case "a": action = #selector(NSText.selectAll(_:))
+        case "z": action = Selector(("undo:"))
+        default: return super.performKeyEquivalent(with: event)
+        }
+        return NSApp.sendAction(action, to: nil, from: self)
+    }
+}
+
 /// 不是存在 @AppStorage 的狀態放這裡。不用 @State：它在新版 SDK 是巨集，
 /// 只裝 Command Line Tools 時找不到 SwiftUIMacros 外掛，編譯會失敗
 final class SettingsModel: ObservableObject {
@@ -37,6 +55,8 @@ final class SettingsModel: ObservableObject {
     @Published var launchAtLogin = SMAppService.mainApp.status == .enabled
     /// API Key 存鑰匙圈，不走 @AppStorage
     @Published var apiKey = Keychain.read(ChatSettings.apiKeyAccount) ?? ""
+    /// 眼睛按鈕：顯示／隱藏 API Key
+    @Published var showAPIKey = false
 
     enum TestState: Equatable { case idle, testing, passed(String), failed(String) }
     @Published var test = TestState.idle
@@ -86,6 +106,7 @@ struct SettingsView: View {
     @AppStorage("chatBaseURL") private var chatBaseURL = ""
     @AppStorage("chatModel") private var chatModel = ""
     @AppStorage("chatSendsImage") private var chatSendsImage = true
+    @AppStorage("chatReasoning") private var chatReasoning = ""
 
     @ObservedObject var model: SettingsModel
 
@@ -202,8 +223,35 @@ struct SettingsView: View {
                         Text("填到 /v1 為止，例如 Ollama 是 http://localhost:11434/v1")
                     }
                     TextField("模型", text: $chatModel, prompt: Text("gpt-4o-mini、gemini-2.5-flash…"))
-                    SecureField("API Key", text: $model.apiKey, prompt: Text("本機模型可留空"))
-                        .onChange(of: model.apiKey) { _, key in Keychain.write(key, account: ChatSettings.apiKeyAccount) }
+                    LabeledContent("API Key") {
+                        HStack(spacing: 6) {
+                            Group {
+                                if model.showAPIKey {
+                                    TextField("API Key", text: $model.apiKey, prompt: Text("本機模型可留空"))
+                                } else {
+                                    SecureField("API Key", text: $model.apiKey, prompt: Text("本機模型可留空"))
+                                }
+                            }
+                            .labelsHidden()
+                            Button { model.showAPIKey.toggle() } label: {
+                                Image(systemName: model.showAPIKey ? "eye.slash" : "eye")
+                                    .frame(width: 18)
+                            }
+                            .buttonStyle(.borderless)
+                            .help(model.showAPIKey ? "隱藏 API Key" : "顯示 API Key")
+                        }
+                    }
+                    .onChange(of: model.apiKey) { _, key in Keychain.write(key, account: ChatSettings.apiKeyAccount) }
+                    Picker(selection: $chatReasoning) {
+                        Text("不指定").tag("")
+                        Text("關閉思考").tag("none")
+                        Text("低").tag("low")
+                        Text("中").tag("medium")
+                        Text("高").tag("high")
+                    } label: {
+                        Text("思考等級")
+                        Text("推理模型（如 Gemini 3／4、o 系列）回答慢時改成「低」；一般模型請維持不指定")
+                    }
                     Toggle(isOn: $chatSendsImage) {
                         Text("模型看得懂圖片")
                         Text("沒打勾只送辨識出的文字；送圖被拒絕時也會自動改送文字")
