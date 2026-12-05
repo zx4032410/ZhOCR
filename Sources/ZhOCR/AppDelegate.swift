@@ -184,6 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var preview: PreviewPanel?
     private var chat: ChatController?
+    private var editor: AnnotationEditor?
 
     private func handleScreenshot(at url: URL) {
         defer {
@@ -202,6 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showPreview(data: Data, image: NSImage) {
+        editor?.close() // 標註到一半又截新圖：先把標註收回舊預覽，再一起關掉
         preview?.close()
         chat = nil
         // 像素 ÷ 點 = 截圖時的螢幕倍率（Retina 是 2）
@@ -220,19 +222,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         let panel = PreviewPanel(image: image, chat: chat?.view)
+        let capture = Capture(original: data)
         // 聊過天之後按複製／儲存不關預覽，不然對話就沒了
         let chatting = { [weak self] in self?.chat?.view.started ?? false }
 
         // 複製／儲存完就收起預覽，提示改用畫面上方的 Toast
         panel.onCopy = { [weak self, weak panel] in
-            self?.copyImage(data)
+            self?.copyImage(capture.data)
             if !chatting() { panel?.close() }
             Toast.show("已複製")
         }
         panel.onSave = { [weak self, weak panel] in
             guard let self else { return }
             // 失敗時 save() 已經跳錯誤 Toast，預覽留著讓使用者改按複製
-            if self.save(data, pixelScale: pixelScale) != nil {
+            if self.save(capture.data, pixelScale: pixelScale) != nil {
                 if !chatting() { panel?.close() }
                 Toast.show("已存到「\(self.folderName)」")
             }
@@ -241,6 +244,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self, let ocr else { return }
             panel?.flash("辨識中…")
             self.runOCR(ocr) { message in panel?.flash(message) }
+        }
+        panel.onAnnotate = { [weak self, weak panel] in
+            guard let self, let panel, let cg else { return }
+            self.annotate(capture, base: cg, pixelScale: pixelScale, pointSize: image.size, panel: panel)
         }
         chat?.view.onCopyAnswer = { [weak panel] text in
             NSPasteboard.general.clearContents()
@@ -260,6 +267,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.present(near: NSEvent.mouseLocation, dragStart: dragStart)
         if !done.isEmpty { panel.flash(done.joined(separator: "、")) }
         preview = panel
+    }
+
+    /// 標註時預覽先藏起來，編輯視窗關掉後換上新縮圖再出現
+    private func annotate(_ capture: Capture, base: CGImage, pixelScale: CGFloat, pointSize: NSSize, panel: PreviewPanel) {
+        guard editor == nil else { editor?.show(); return }
+        let editor = AnnotationEditor(base: base, scale: pixelScale, annotations: capture.annotations, screen: panel.screen)
+        editor.onFinish = { [weak self, weak panel] items in
+            guard let self else { return }
+            self.editor = nil
+            guard let panel else { return }
+            if items != capture.annotations {
+                capture.annotations = items
+                if items.isEmpty {
+                    capture.data = capture.original
+                } else if let image = AnnotationRenderer.render(items, onto: base),
+                          let png = AnnotationRenderer.pngData(image) {
+                    capture.data = png
+                }
+                if let thumb = NSImage(data: capture.data) {
+                    thumb.size = pointSize
+                    panel.updateImage(thumb)
+                }
+                // 截完已自動複製過原圖，剪貼簿要換成標註後的
+                if self.copyAfterCapture {
+                    self.copyImage(capture.data)
+                    panel.flash(items.isEmpty ? "已複製原圖" : "已複製標註後的圖")
+                }
+            }
+            if panel === self.preview { panel.makeKeyAndOrderFront(nil) }
+        }
+        self.editor = editor
+        panel.orderOut(nil)
+        editor.show()
     }
 
     private func copyImage(_ data: Data) {
@@ -449,5 +489,17 @@ final class OCRCache {
                 waiting.forEach { $0(result) }
             }
         }
+    }
+}
+
+/// 一張截圖目前的樣子。複製／儲存用標註後的圖；OCR 與 AI 對話一律看原圖，箭頭和馬賽克才不會干擾辨識
+private final class Capture {
+    let original: Data
+    var data: Data
+    var annotations: [Annotation] = []
+
+    init(original: Data) {
+        self.original = original
+        data = original
     }
 }

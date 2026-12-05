@@ -2,13 +2,15 @@ import AppKit
 
 /// 截圖後出現在框選終點旁的預覽小視窗（參考 Shottr 的預覽視窗）。
 /// 用不搶焦點的面板：跳出來時你原本在打字的 App 不會失去焦點，
-/// 點一下面板後就能用 ⌘C／⌘S／⌘T，Esc 關閉。
+/// 點一下面板後就能用 ⌘C／⌘S／⌘T／⌘E，Esc 關閉。
 /// 有設定 AI 模型時，按鈕下方多一個對話框（ChatView，見 docs/ai-chat.md）。
 final class PreviewPanel: NSPanel {
     var onCopy: (() -> Void)?
     var onSave: (() -> Void)?
     var onOCR: (() -> Void)?
+    var onAnnotate: (() -> Void)?
 
+    private let imageView = NSImageView()
     private let statusLabel = NSTextField(labelWithString: "")
     private let statusPill = NSView() // 包住 statusLabel 的深色膠囊，文字才能上下置中
     private var statusHide: DispatchWorkItem?
@@ -16,7 +18,7 @@ final class PreviewPanel: NSPanel {
 
     /// 有對話框時面板加寬，回答才不會擠成一長條
     static func contentWidth(for image: NSImage, chat: Bool) -> CGFloat {
-        max(fittedSize(for: image.size).width, chat ? 320 : 240)
+        max(fittedSize(for: image.size).width, chat ? 320 : 300)
     }
 
     init(image: NSImage, chat: ChatView? = nil) {
@@ -51,7 +53,7 @@ final class PreviewPanel: NSPanel {
         close.refusesFirstResponder = true // 不要一跳出來就被藍色焦點框標亮
 
         // 中間：縮圖
-        let imageView = NSImageView(image: image)
+        imageView.image = image
         imageView.imageScaling = .scaleProportionallyUpOrDown
         imageView.wantsLayer = true
         imageView.layer?.cornerRadius = 6
@@ -75,9 +77,10 @@ final class PreviewPanel: NSPanel {
             Self.button("複製", symbol: "doc.on.doc", tip: "複製到剪貼簿（⌘C）", target: self, action: #selector(copyImage)),
             Self.button("儲存", symbol: "square.and.arrow.down", tip: "存到存檔資料夾（⌘S）", target: self, action: #selector(saveImage)),
             Self.button("OCR", symbol: "text.viewfinder", tip: "辨識文字並複製（⌘T）", target: self, action: #selector(ocrImage)),
+            Self.button("標註", symbol: "pencil.tip.crop.circle", tip: "畫箭頭、方框、文字、螢光筆、馬賽克（⌘E）", target: self, action: #selector(annotateImage)),
         ])
         buttons.distribution = .fillEqually
-        buttons.spacing = 8
+        buttons.spacing = 6
 
         let separator = NSBox()
         separator.boxType = .separator
@@ -182,6 +185,9 @@ final class PreviewPanel: NSPanel {
         invalidateShadow()
     }
 
+    /// 標註完換成標註後的縮圖（大小不變）
+    func updateImage(_ image: NSImage) { imageView.image = image }
+
     /// 在縮圖上短暫顯示一句提示
     func flash(_ text: String) {
         statusHide?.cancel()
@@ -224,6 +230,7 @@ final class PreviewPanel: NSPanel {
         case "c": copyImage(); return true
         case "s": saveImage(); return true
         case "t": ocrImage(); return true
+        case "e": annotateImage(); return true
         case "w": closePanel(); return true
         default: return super.performKeyEquivalent(with: event)
         }
@@ -234,6 +241,7 @@ final class PreviewPanel: NSPanel {
     @objc private func copyImage() { onCopy?() }
     @objc private func saveImage() { onSave?() }
     @objc private func ocrImage() { onOCR?() }
+    @objc private func annotateImage() { onAnnotate?() }
     @objc private func closePanel() { close() }
 
     // MARK: - 版面
