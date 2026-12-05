@@ -264,12 +264,13 @@ struct SettingsView: View {
                     Picker(selection: $chatReasoning) {
                         Text("不指定").tag("")
                         Text("關閉思考").tag("none")
+                        Text("極低").tag("minimal")
                         Text("低").tag("low")
                         Text("中").tag("medium")
                         Text("高").tag("high")
                     } label: {
                         Text("思考等級")
-                        Text("推理模型（如 Gemini 3／4、o 系列）回答慢時改成「低」；一般模型請維持不指定")
+                        Text("推理模型（如 Gemini 3／4、o 系列）回答慢時改成「極低」或「低」；一般模型請維持不指定")
                     }
                     Toggle(isOn: $chatSendsImage) {
                         Text("模型看得懂圖片")
