@@ -43,6 +43,43 @@ if let i = args.firstIndex(of: "--render-preview"), i + 2 < args.count,
     exit(0)
 }
 
+// 開發用：ZhOCR --render-annotator 圖片 輸出.png [--scale 2]
+// 把標註編輯視窗畫成圖，五種工具各放一個示範標註；另存一張合成後的圖到「輸出-result.png」
+if let i = args.firstIndex(of: "--render-annotator"), i + 2 < args.count,
+   let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: args[i + 1]) as CFURL, nil),
+   let base = CGImageSourceCreateImageAtIndex(src, 0, nil) {
+    _ = NSApplication.shared
+    let scale = args.firstIndex(of: "--scale").flatMap { $0 + 1 < args.count ? Double(args[$0 + 1]) : nil }.map { CGFloat($0) } ?? 2
+    let w = CGFloat(base.width), h = CGFloat(base.height)
+    func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: w * x, y: h * y) }
+    let demo = [
+        Annotation(tool: .highlight, start: at(0.05, 0.78), end: at(0.45, 0.88), color: .yellow, scale: scale),
+        Annotation(tool: .rectangle, start: at(0.55, 0.55), end: at(0.95, 0.9), color: .red, scale: scale),
+        Annotation(tool: .arrow, start: at(0.3, 0.3), end: at(0.53, 0.53), color: .red, scale: scale),
+        Annotation(tool: .text, start: at(0.06, 0.3), end: at(0.06, 0.3), color: .red, text: "看這裡 Look here", scale: scale),
+        Annotation(tool: .mosaic, start: at(0.6, 0.05), end: at(0.95, 0.3), color: .red, scale: scale),
+    ]
+    let out = URL(fileURLWithPath: args[i + 2])
+    if let result = AnnotationRenderer.render(demo, onto: base), let png = AnnotationRenderer.pngData(result) {
+        try? png.write(to: out.deletingPathExtension().appendingPathExtension("result.png"))
+    }
+    let editor = AnnotationEditor(base: base, scale: scale, annotations: demo, screen: nil)
+    guard let window = editor.window else { exit(1) }
+    // 跟 --render-settings 一樣先擺到螢幕外顯示，按鈕文字和標題列才畫得出來
+    window.setFrameOrigin(NSPoint(x: -10000, y: -10000))
+    window.orderFrontRegardless()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+        let view = window.contentView?.superview ?? window.contentView!
+        view.layoutSubtreeIfNeeded()
+        if let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: out)
+        }
+        exit(0)
+    }
+    withExtendedLifetime(editor) { NSApp.run() }
+}
+
 // 開發用：ZhOCR --render-settings 輸出.png [-settingsPane capture|ocr|chat|general]
 // 把設定視窗（含標題列與側欄）畫成圖檢查版面；-settingsPane 走 UserDefaults 參數網域，不會存進設定
 if let i = args.firstIndex(of: "--render-settings"), i + 1 < args.count {

@@ -8,13 +8,14 @@ macOS 選單列小工具，用來**完全取代 Shottr**。Swift Package，無 X
 - 只用 Shottr 的兩個功能，截字只做這兩件事：
   - **⌃1 區域截圖** → 預覽小視窗出現在框選結束的角落外側（放不下就翻到另一側），下方只要「複製／儲存／OCR」三顆按鈕（⌘C／⌘S／⌘T，Esc 關閉）。截完自動複製；自動存檔預設關閉，按「儲存」存到「下載」資料夾；存檔預設縮成 1x（剪貼簿維持原解析度）
   - **⌘O 文字辨識** → 框選 → 文字進剪貼簿，畫面上方 Toast 顯示字數。框到條碼時條碼優先：書背 ISBN（EAN-13 開頭 978／979）只複製 ISBN 數字，也讀 QR 與一般商品條碼
-- 不需要：標註編輯、釘選、上傳、捲動截圖
+- 不需要：釘選、上傳、捲動截圖
+- **截圖標註**（2026-12-01 加入）：預覽視窗第四顆按鈕「標註」（⌘E）開編輯視窗，箭頭／方框／文字／螢光筆／馬賽克。複製／儲存用標註後的圖，OCR 與 AI 對話看原圖。設計決定在 `docs/annotation.md`
 - **截圖 AI 對話**（2026-10-29 加入）：預覽視窗下方常駐對話框，對截圖提問／翻譯。模型來源 Apple 本機（預設）／Apple 雲端（透過捷徑）／OpenAI 相容。所有設計決定與理由在 `docs/ai-chat.md`，改之前先看
 - 回饋一律用 App 內 `Toast`／預覽視窗上的提示，不用系統通知（ad-hoc 時代通知完全沒顯示）
 
 ## 現況
 
-- v0.1.0 已安裝在 `/Applications/截字.app`，使用者日常在用；40 個單元測試通過（排版＋條碼＋辨識語言＋AI 對話提示與 Markdown）
+- v0.1.0 已安裝在 `/Applications/截字.app`，使用者日常在用；單元測試涵蓋排版、條碼、辨識語言、AI 對話提示與 Markdown、標註幾何與合成
 - 可能的下一步（使用者還沒要求，別主動做）：中英之間自動加空白、簡轉繁、自訂快捷鍵、拖曳預覽圖到其他 App
 
 ## 指令
@@ -22,6 +23,7 @@ macOS 選單列小工具，用來**完全取代 Shottr**。Swift Package，無 X
 - 測試：`./scripts/test.sh`（swift-testing，不是 XCTest）。不要直接 `swift test`：只有 Command Line Tools 時常報 `TestingMacros plugin not found`，腳本會補上外掛路徑
 - 用 App 實際流程重現 ⌘O：`.build/debug/ZhOCR --simulate-ocr <圖片>`，結果看 `~/Library/Caches/local.kai.ZhOCR/last-ocr.{png,txt}`
 - 看設定視窗版面：`.build/debug/ZhOCR --render-settings <輸出.png> [-settingsPane capture|ocr|chat|general]`（左側欄＋右側頁面；離屏畫的圖沒有側欄毛玻璃，以實機為準）
+- 看標註編輯視窗：`.build/debug/ZhOCR --render-annotator <圖片> <輸出.png> [--scale 2]`（五種工具各放一個示範，另存合成後的 `<輸出>.result.png`）
 - 看預覽視窗版面：`.build/debug/ZhOCR --render-preview <圖片> <輸出.png> [--demo-chat]`（加 `--demo-chat` 放一段假對話）
 - 測試 AI 連線（同設定視窗的「測試連線」）：`.build/debug/ZhOCR --test-connection [--backend …]`。debug 執行檔讀得到安裝版存在鑰匙圈的 API Key，會真的打到使用者設定的服務
 - 不開 UI 問 AI：`.build/debug/ZhOCR --ask <圖片> <問題> [--then <追問>]… [--backend appleLocal|appleShortcut|openAICompatible]`。debug 執行檔的設定在 `defaults` 網域 `ZhOCR`（不是安裝版的 `local.kai.ZhOCR`），測完記得 `defaults delete ZhOCR`
@@ -36,6 +38,7 @@ macOS 選單列小工具，用來**完全取代 Shottr**。Swift Package，無 X
   - `AppDelegate`：選單（只留截圖／OCR／打開存檔資料夾／設定…／結束）、截圖→預覽、OCR 流程
   - `SettingsWindow`：SwiftUI 設定視窗（⌘,），用 `@AppStorage` 跟 AppDelegate 共用同一組 UserDefaults 鍵
   - `PreviewPanel`：截圖預覽小視窗（不搶焦點的 NSPanel）
+  - `AnnotationEditor`：標註編輯視窗與畫布；標註資料、幾何、合成的純邏輯在 `OCRCore/Annotation`
   - `Toast`：螢幕上方的短暫提示
   - `HotKey`：Carbon 全域快捷鍵
   - `ChatView`／`ChatController`／`ChatBackends`：AI 對話的畫面、單一預覽的對話狀態、三種模型來源與鑰匙圈；提示與 OpenAI 格式的純邏輯在 `OCRCore/ChatCore`
