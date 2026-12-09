@@ -1,11 +1,11 @@
 # 截字（ZhOCR）
 
-macOS 選單列小工具，用來**完全取代 Shottr**。Swift Package，無 Xcode 專案檔。
+macOS 選單列小工具，專做繁體中文的區域截圖與文字辨識。Swift Package，無 Xcode 專案檔。
 
 ## 使用者與需求（2026-10-14 確認）
 
 - 使用者 Kai：台灣的產品經理，非工程背景；解釋請用繁體中文和生活比喻
-- 只用 Shottr 的兩個功能，截字只做這兩件事：
+- 核心只有兩個功能：
   - **⌃1 區域截圖** → 預覽小視窗出現在框選結束的角落外側（放不下就翻到另一側），下方只要「複製／儲存／OCR」三顆按鈕（⌘C／⌘S／⌘T，Esc 關閉）。截完自動複製；自動存檔預設關閉，按「儲存」存到「下載」資料夾；存檔預設縮成 1x（剪貼簿維持原解析度）
   - **⌘O 文字辨識** → 框選 → 文字進剪貼簿，畫面上方 Toast 顯示字數。框到條碼時條碼優先：書背 ISBN（EAN-13 開頭 978／979）只複製 ISBN 數字，也讀 QR 與一般商品條碼
 - 不需要：釘選、上傳、捲動截圖
@@ -53,10 +53,10 @@ macOS 選單列小工具，用來**完全取代 Shottr**。Swift Package，無 X
 - 多個開了自動偵測的 Vision 請求同時跑會卡死，所以 `RecognitionLanguageTests` 標成 `.serialized`
 - 韓文不算 `TextAssembler.isCJK`：它像英文一樣用空白分詞、用半形標點
 - 從暫存檔讀圖一律用 `loadImageIntoMemory`（完整解碼後才刪檔），CGImageSource 預設延遲解碼，提早刪檔會讓 OCR 拿到殘缺的圖
-- 快捷鍵 ⌃1／⌘O 是使用者在 Shottr 的習慣按法，刻意沿用，不要改成別的；和 Shottr 同時執行會註冊失敗
+- 快捷鍵 ⌃1／⌘O 是使用者的習慣按法，刻意選的，不要改成別的；其他 App 佔用同一組鍵時會註冊失敗
 - Apple 本機模型直接用 FoundationModels（macOS 27），不走 `fm serve`；Apple 雲端（PCC）第三方 App 要 Apple 核發權限，自簽憑證用不了，所以繞道捷徑（`shortcuts run`）
 - 預覽面板是選單列 App 的視窗，沒有「編輯」選單：輸入框的 ⌘V／⌘X／⌘A／⌘Z 由 `PreviewPanel.performKeyEquivalent` 自己接；輸入框遇到注音選字（marked text）時 Enter／Esc 要交給輸入法
 - 只支援 macOS（Vision、Carbon、ScreenCaptureKit 權限），沒有 Windows 版
 - 用鑰匙圈裡的「ZhOCR Local Signing」自簽憑證簽名（`scripts/create-signing-cert.sh`），designated requirement 固定，重新打包不會讓螢幕錄製權限失效；沒有憑證時 build-app.sh 退回 ad-hoc
-- 逆向工程用 REA MCP + Ghidra（brew 版 12.1.4）；Shottr 是 universal binary，要先 `lipo -thin arm64` 才能給 Ghidra 分析
-- 設計依據與 Shottr 的差異記在 `docs/shottr-ocr-analysis.md`；不要複製 Shottr 的程式碼，只參考行為
+- 辨識流程：條碼優先 → 精準模式 → 結果為空改快速模式重試；小於 6pt 的字不辨識，寬或高小於 4px 的圖直接略過
+- 排版原則：中文接中文不加空白、英文接英文加空白、英文斷字接回；行距變大、首行縮排、句末標點且沒寫到行尾時保留換行；標點依前後文決定全半形，小數點與時間不動

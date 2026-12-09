@@ -32,8 +32,7 @@ public struct AssembleOptions: Sendable {
 
 /// 把辨識結果組成最終文字。
 ///
-/// Shottr 的做法（見 docs/shottr-ocr-analysis.md）是：行之間一律用 "\n" 接，
-/// 開啟「移除換行」時用正規式把 `\n+` 換成空白，並且無條件把全形標點換成半形。
+/// 常見做法是把換行一律換成空白、全形標點一律換成半形，
 /// 這對中文不友善：中文字之間會被插入空白，「，」會變成 ", "。
 /// 這裡改成依字元種類決定接法，標點依前後文決定全半形。
 public enum TextAssembler {

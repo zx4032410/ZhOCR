@@ -135,7 +135,7 @@ public struct OCRSettings: Sendable {
     public static let simplifiedFirst = ["zh-Hans", "zh-Hant", "en-US"]
 }
 
-/// 流程比照 Shottr 1.9.3（見 docs/shottr-ocr-analysis.md）：
+/// 辨識流程：
 /// 先找條碼（QR Code、書背 ISBN 等）→ 精準模式辨識 → 若結果為空改用快速模式重試。
 /// 中文模式多一步：先自動偵測讀一次判斷文字種類，再用對的語言正式讀（Vision 只看第一順位語言）。
 public enum OCREngine {
