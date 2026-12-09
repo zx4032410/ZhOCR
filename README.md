@@ -92,3 +92,7 @@ build/截字.app/Contents/MacOS/ZhOCR --file 圖片.png
 ## 致謝
 
 - 設定視窗側欄圖示取自 [Lucide](https://lucide.dev)（ISC License）
+
+## 授權
+
+[MIT License](LICENSE)
