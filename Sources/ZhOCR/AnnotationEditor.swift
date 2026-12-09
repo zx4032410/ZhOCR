@@ -24,7 +24,7 @@ extension AnnotationTool {
         }
     }
 
-    /// 單鍵切換工具（跟 Shottr／macshot 同一套字母）
+    /// 單鍵切換工具（取工具英文名稱的字母：Arrow、Rect、Text、Highlight、Mosaic）
     var key: String {
         switch self {
         case .arrow: "a"

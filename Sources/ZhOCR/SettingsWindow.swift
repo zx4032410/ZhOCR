@@ -468,7 +468,7 @@ private struct LucidePaneShape: Shape {
     }
 }
 
-/// 快捷鍵的鍵帽樣式，只顯示不能改（⌃1／⌘O 刻意沿用 Shottr 的按法）
+/// 快捷鍵的鍵帽樣式，只顯示不能改（⌃1／⌘O 是刻意選的按法）
 private struct KeyCaps: View {
     let keys: [String]
     var body: some View {

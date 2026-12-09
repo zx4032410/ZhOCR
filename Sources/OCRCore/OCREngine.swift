@@ -104,7 +104,7 @@ public struct OCRSettings: Sendable {
     public var assemble: AssembleOptions
     /// 螢幕縮放倍率（Retina = 2），用來換算最小字高
     public var scale: CGFloat
-    /// 小於這個點數的字不辨識（Shottr 用 6pt）
+    /// 小於這個點數的字不辨識
     public var minimumTextPoints: CGFloat = 6
 
     public init(languages: [String] = OCRSettings.traditionalFirst,

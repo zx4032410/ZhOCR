@@ -35,13 +35,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         RecognitionLanguage(rawValue: defaults.string(forKey: "recognitionLanguage") ?? "") ?? .chinese
     }
 
-    /// 截圖後複製到剪貼簿（對應 Shottr 的 afterGrabCopy）
+    /// 截圖後複製到剪貼簿
     private var copyAfterCapture: Bool {
         get { defaults.object(forKey: "copyAfterCapture") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "copyAfterCapture") }
     }
 
-    /// 截圖後自動存檔（對應 Shottr 的 afterGrabSave）。預設關閉，改在預覽視窗按「儲存」
+    /// 截圖後自動存檔。預設關閉，改在預覽視窗按「儲存」
     private var saveAfterCapture: Bool {
         get { defaults.object(forKey: "saveAfterCapture") as? Bool ?? false }
         set { defaults.set(newValue, forKey: "saveAfterCapture") }
@@ -68,7 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.button?.image = NSImage(systemSymbolName: "text.viewfinder", accessibilityDescription: "截字")
         rebuildMenu()
 
-        // 沿用使用者在 Shottr 的按法：⌃1 區域截圖、⌘O 文字辨識
+        // 使用者習慣的按法：⌃1 區域截圖、⌘O 文字辨識
         hotKeys = [
             HotKey(keyCode: UInt32(kVK_ANSI_1), modifiers: UInt32(controlKey), id: 1) { [weak self] in
                 self?.capture(.screenshot)
@@ -78,7 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             },
         ]
         if hotKeys.contains(where: { !$0.registered }) {
-            Toast.show("⌃1 或 ⌘O 被其他 App 佔用了（例如 Shottr），請先結束它再重開截字", symbol: "exclamationmark.triangle.fill", duration: 6)
+            Toast.show("⌃1 或 ⌘O 被其他 App 佔用了，請先關掉該 App 的快捷鍵再重開截字", symbol: "exclamationmark.triangle.fill", duration: 6)
         }
 
         // 開發用：ZhOCR --simulate-ocr 圖片路徑，走跟 ⌘O 完全相同的流程（複製成暫存檔 → 辨識 → 刪檔）
@@ -136,7 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - 框選
 
     private func capture(_ mode: Mode) {
-        // Shottr 也有同樣的防連按（"OCR is still running"）
+        // 防連按：上一次截圖或辨識還沒結束就不再開新的
         guard !busy else { return }
         guard CGPreflightScreenCaptureAccess() else {
             Toast.show("需要「螢幕錄製」權限：系統設定 › 隱私權與安全性 › 螢幕與系統錄音", symbol: "exclamationmark.triangle.fill", duration: 5)

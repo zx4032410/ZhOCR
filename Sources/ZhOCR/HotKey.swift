@@ -1,13 +1,13 @@
 import Carbon
 
-/// 全域快捷鍵。和 Shottr 一樣用 Carbon 的 RegisterEventHotKey：
+/// 全域快捷鍵。用 Carbon 的 RegisterEventHotKey：
 /// 不需要「輔助使用」權限，App 在背景也收得到。
 final class HotKey {
     private var ref: EventHotKeyRef?
     private static var handlers: [UInt32: () -> Void] = [:]
     private static var installed = false
 
-    /// 註冊失敗通常是別的 App（例如 Shottr）已經佔用同一組鍵
+    /// 註冊失敗通常是別的 App 已經佔用同一組鍵
     let registered: Bool
 
     init(keyCode: UInt32, modifiers: UInt32, id: UInt32, handler: @escaping () -> Void) {
